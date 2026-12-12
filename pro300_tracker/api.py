@@ -116,6 +116,7 @@ class UpdateSettingsRequest(BaseModel):
     tracking_started_at: str | None = None
     idle_reminder_enabled: bool | None = None
     idle_reminder_days: int | None = Field(default=None, ge=1, le=60)
+    locale: str | None = None
 
 
 class PPLSyncRequest(BaseModel):
@@ -343,6 +344,7 @@ def create_app(db_path: Path | str = DB_PATH) -> FastAPI:
             tracking_started_at=payload.tracking_started_at,
             idle_reminder_enabled=payload.idle_reminder_enabled,
             idle_reminder_days=payload.idle_reminder_days,
+            locale=payload.locale,
             db_path=db_path,
         )
         return {"settings": settings, "state": get_full_state(db_path=db_path)}

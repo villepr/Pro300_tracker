@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -91,11 +91,13 @@ def _find_int(root: ET.Element, *paths: str) -> int | None:
 
 
 def _parse_ppl_timestamp(raw_time: str, file_name: str) -> str:
+    """Parse Canon PPL <PrintTime> (stored in UTC) and convert to local ISO timestamp."""
     cleaned = (raw_time or "").strip()
     if cleaned:
         for fmt in ("%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
             try:
-                return datetime.strptime(cleaned, fmt).isoformat(timespec="seconds")
+                utc_dt = datetime.strptime(cleaned, fmt).replace(tzinfo=timezone.utc)
+                return utc_dt.astimezone().replace(tzinfo=None).isoformat(timespec="seconds")
             except ValueError:
                 continue
     match = _FILENAME_DATE_RE.search(file_name)

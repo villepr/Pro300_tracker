@@ -187,6 +187,7 @@ def init_db(
             "tracking_started_at": date.today().isoformat(),
             "idle_reminder_enabled": "false",
             "idle_reminder_days": "7",
+            "locale": "auto",
         }
         for key, value in defaults.items():
             conn.execute(
@@ -385,6 +386,7 @@ def _get_settings_dict(conn: sqlite3.Connection) -> dict[str, Any]:
         "tracking_started_at": raw.get("tracking_started_at", date.today().isoformat()),
         "idle_reminder_enabled": idle_enabled,
         "idle_reminder_days": idle_days,
+        "locale": (raw.get("locale") or "auto").strip() or "auto",
     }
 
 
@@ -733,60 +735,69 @@ def record_snapshot(
                 "bw_delta": bw_delta,
             }
 
-            # Avoid duplicating a Canon PPL print logged within +/-120s; attach ink usage instead.
-            recent_ppl_row = conn.execute(
+            # Link any unlinked Canon PPL prints covered by this SNMP page_count jump
+            # so delayed printer polls don't double-count prints.
+            unlinked_ppl_rows = conn.execute(
                 """
-                SELECT * FROM events
+                SELECT id, sheets, pages_delta FROM events
                 WHERE event_type = 'print'
                   AND snapshot_id IS NULL
                   AND json_extract(details_json, '$.source') = 'ppl'
-                ORDER BY id DESC
-                LIMIT 1
+                ORDER BY id ASC
                 """
-            ).fetchone()
-            paired_ppl = False
-            if recent_ppl_row is not None:
-                try:
-                    snap_dt = datetime.fromisoformat(timestamp)
-                    ppl_dt = datetime.fromisoformat(str(recent_ppl_row["timestamp"]))
-                    if abs((snap_dt - ppl_dt).total_seconds()) <= 120:
-                        existing_details = (
-                            json.loads(recent_ppl_row["details_json"])
-                            if recent_ppl_row["details_json"]
-                            else {}
-                        )
-                        merged_details = {**existing_details, **print_details}
-                        new_ink_delta = float(recent_ppl_row["ink_delta_pct"]) + float(total_drop_pct)
-                        new_ink_cost = round(float(recent_ppl_row["ink_cost"]) + depletion_ink_cost, 4)
-                        new_total = round(float(recent_ppl_row["paper_cost"]) + new_ink_cost, 4)
-                        conn.execute(
-                            """
-                            UPDATE events
-                            SET ink_delta_pct = ?, ink_cost = ?, total_cost = ?,
-                                details_json = ?, snapshot_id = ?
-                            WHERE id = ?
-                            """,
-                            (
-                                new_ink_delta,
-                                new_ink_cost,
-                                new_total,
-                                json.dumps(merged_details),
-                                snapshot_id,
-                                int(recent_ppl_row["id"]),
-                            ),
-                        )
-                        paired_ppl = True
-                except (ValueError, json.JSONDecodeError):
-                    paired_ppl = False
+            ).fetchall()
+            covered_pages = 0
+            linked_ppl_ids: list[int] = []
+            for ppl_row in unlinked_ppl_rows:
+                ppl_pages = max(1, int(ppl_row["sheets"] or ppl_row["pages_delta"] or 1))
+                if covered_pages + ppl_pages <= pages_delta:
+                    covered_pages += ppl_pages
+                    linked_ppl_ids.append(int(ppl_row["id"]))
+                if covered_pages >= pages_delta:
+                    break
 
-            if not paired_ppl:
+            for ppl_id in linked_ppl_ids:
+                conn.execute(
+                    "UPDATE events SET snapshot_id = ? WHERE id = ?",
+                    (snapshot_id, ppl_id),
+                )
+
+            remaining_pages = max(0, pages_delta - covered_pages)
+            if covered_pages > 0 and remaining_pages == 0:
+                if total_drop_pct > 0:
+                    plural = "s" if covered_pages != 1 else ""
+                    sync_event = _insert_event(
+                        conn,
+                        timestamp=timestamp,
+                        event_type="print_sync",
+                        summary=f"Print sync: ink usage for {covered_pages} recent print{plural}",
+                        pages_delta=0,
+                        sheets=0,
+                        ink_delta_pct=float(total_drop_pct),
+                        ink_cost=depletion_ink_cost,
+                        total_cost=depletion_ink_cost,
+                        details={**print_details, "linked_ppl_ids": linked_ppl_ids},
+                        snapshot_id=snapshot_id,
+                    )
+                    created_events.append(sync_event)
+            else:
+                effective_pages = remaining_pages if covered_pages > 0 else pages_delta
+                if covered_pages > 0:
+                    print_summary = _format_print_summary(
+                        pages_delta=effective_pages,
+                        new_page_count=new_page_count,
+                        large_delta=large_delta,
+                        small_delta=small_delta,
+                        color_delta=color_delta,
+                        bw_delta=bw_delta,
+                    )
                 print_event = _insert_event(
                     conn,
                     timestamp=timestamp,
                     event_type="print",
                     summary=print_summary,
-                    pages_delta=pages_delta,
-                    sheets=pages_delta,
+                    pages_delta=effective_pages,
+                    sheets=effective_pages,
                     ink_delta_pct=float(total_drop_pct),
                     ink_cost=depletion_ink_cost,
                     total_cost=depletion_ink_cost,
@@ -1244,6 +1255,7 @@ def update_settings(
     tracking_started_at: str | None = None,
     idle_reminder_enabled: bool | None = None,
     idle_reminder_days: int | None = None,
+    locale: str | None = None,
     db_path: Path | str = DB_PATH,
 ) -> dict[str, Any]:
     """Update application settings and optionally apply default ink price to all tanks."""
@@ -1278,6 +1290,11 @@ def update_settings(
             conn.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES ('idle_reminder_days', ?)",
                 (str(_clamp_idle_days(idle_reminder_days)),),
+            )
+        if locale is not None and locale.strip():
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('locale', ?)",
+                (locale.strip()[:24],),
             )
         if apply_default_to_all:
             if default_ink_price is not None:

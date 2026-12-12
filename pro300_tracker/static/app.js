@@ -97,23 +97,76 @@
     return state.data?.settings?.currency || "€";
   }
 
+  function getActiveLocale() {
+    const configured = state.data?.settings?.locale;
+    if (configured && configured !== "auto") return configured;
+    return navigator.language || "en-GB";
+  }
+
+  function getDecimalSeparator() {
+    try {
+      const parts = new Intl.NumberFormat(getActiveLocale()).formatToParts(1.1);
+      const dec = parts.find((p) => p.type === "decimal");
+      return dec ? dec.value : ".";
+    } catch {
+      return ".";
+    }
+  }
+
+  function formatInputDecimal(value, decimals = 2) {
+    if (value === null || value === undefined || value === "" || Number.isNaN(Number(value))) {
+      return "";
+    }
+    const fixed = Number(value).toFixed(decimals);
+    const sep = getDecimalSeparator();
+    return sep === "." ? fixed : fixed.replace(".", sep);
+  }
+
+  function parseLocaleNumber(raw) {
+    if (typeof raw === "number") return raw;
+    const cleaned = String(raw ?? "")
+      .trim()
+      .replace(/[\s\u00A0]/g, "")
+      .replace(",", ".");
+    if (!cleaned) return NaN;
+    return Number(cleaned);
+  }
+
   function formatMoney(value) {
     if (value === null || value === undefined || Number.isNaN(Number(value))) {
       return "—";
     }
-    return `${getCurrency()}${Number(value).toFixed(2)}`;
+    try {
+      const formatted = new Intl.NumberFormat(getActiveLocale(), {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(Number(value));
+      return `${getCurrency()}${formatted}`;
+    } catch {
+      return `${getCurrency()}${Number(value).toFixed(2)}`;
+    }
   }
 
   function formatTimestamp(ts) {
     if (!ts) return "Never";
     const parsed = new Date(ts);
     if (Number.isNaN(parsed.getTime())) return String(ts);
-    const yyyy = parsed.getFullYear();
-    const mm = String(parsed.getMonth() + 1).padStart(2, "0");
-    const dd = String(parsed.getDate()).padStart(2, "0");
-    const hh = String(parsed.getHours()).padStart(2, "0");
-    const min = String(parsed.getMinutes()).padStart(2, "0");
-    return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+    try {
+      return new Intl.DateTimeFormat(getActiveLocale(), {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(parsed);
+    } catch {
+      const yyyy = parsed.getFullYear();
+      const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+      const dd = String(parsed.getDate()).padStart(2, "0");
+      const hh = String(parsed.getHours()).padStart(2, "0");
+      const min = String(parsed.getMinutes()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+    }
   }
 
   function todayIso() {
@@ -742,6 +795,7 @@
 
   function formatEventTypeLabel(eventType) {
     if (eventType === "print") return "Print";
+    if (eventType === "print_sync") return "Print Sync";
     if (eventType === "cartridge_change") return "Cartridge";
     if (eventType === "maintenance") return "Cleaning Cycle";
     return eventType || "Event";
@@ -1087,10 +1141,14 @@
     const settings = state.data?.settings || {};
     document.getElementById("setting-ip").value = settings.printer_ip || "";
     document.getElementById("setting-currency").value = settings.currency || "€";
+    const localeEl = document.getElementById("setting-locale");
+    if (localeEl) {
+      localeEl.value = settings.locale || "auto";
+    }
     document.getElementById("setting-default-price").value =
       settings.default_ink_price !== null && settings.default_ink_price !== undefined
-        ? Number(settings.default_ink_price).toFixed(2)
-        : "20.00";
+        ? formatInputDecimal(settings.default_ink_price)
+        : formatInputDecimal(20);
     document.getElementById("setting-reminder-enabled").checked = Boolean(
       settings.idle_reminder_enabled
     );
@@ -1117,8 +1175,8 @@
         const ch = escapeHtml(cart.channel);
         const color = safeColor(cart.color_hex);
         const price = cart.unit_price !== null && cart.unit_price !== undefined
-          ? Number(cart.unit_price).toFixed(2)
-          : "0.00";
+          ? formatInputDecimal(cart.unit_price)
+          : formatInputDecimal(0);
         const lastChanged = escapeHtml(cart.last_changed || "");
         return `
           <tr data-channel="${ch}">
@@ -1131,10 +1189,9 @@
             <td>${escapeHtml(cart.name)}</td>
             <td>
               <input
-                type="number"
+                type="text"
+                inputmode="decimal"
                 class="table-input num-input cart-price-input"
-                step="0.01"
-                min="0"
                 value="${escapeHtml(price)}"
                 aria-label="${ch} unit price"
               >
@@ -1297,7 +1354,7 @@
 
     const priceVal =
       price_per_sheet !== "" && price_per_sheet !== null && price_per_sheet !== undefined
-        ? Number(price_per_sheet).toFixed(2)
+        ? formatInputDecimal(price_per_sheet)
         : "";
 
     row.innerHTML = `
@@ -1311,11 +1368,10 @@
         required
       >
       <input
-        type="number"
+        type="text"
+        inputmode="decimal"
         class="paper-modal-price-input num-input"
-        step="0.01"
-        min="0"
-        placeholder="0.00"
+        placeholder="${escapeHtml(formatInputDecimal(0))}"
         value="${escapeHtml(priceVal)}"
         aria-label="Price per sheet"
         required
@@ -1418,7 +1474,7 @@
     for (const el of rowEls) {
       const size = el.querySelector(".paper-modal-size-input").value.trim();
       const priceRaw = el.querySelector(".paper-modal-price-input").value;
-      const price = Number(priceRaw);
+      const price = parseLocaleNumber(priceRaw);
       if (!size || priceRaw === "" || Number.isNaN(price) || price < 0) {
         showToast("Each size row requires a valid size and non-negative price.", "error");
         return;
@@ -1619,7 +1675,7 @@
     document.getElementById("swap-desc").textContent =
       `Log replacement for ${cart.channel} (${cart.name}).`;
     document.getElementById("swap-date").value = todayIso();
-    document.getElementById("swap-price").value = Number(cart.unit_price ?? 0).toFixed(2);
+    document.getElementById("swap-price").value = formatInputDecimal(cart.unit_price ?? 0);
     document.getElementById("swap-pack-price").value = "";
     document.getElementById("swap-pack-count").value = "10";
     const noteEl = document.getElementById("swap-note");
@@ -1629,12 +1685,12 @@
   }
 
   function updateSwapMultipackCalc() {
-    const packPrice = Number(document.getElementById("swap-pack-price").value);
+    const packPrice = parseLocaleNumber(document.getElementById("swap-pack-price").value);
     const packCount = Number(document.getElementById("swap-pack-count").value);
     const noteEl = document.getElementById("swap-note");
 
     if (packPrice > 0 && packCount >= 1) {
-      document.getElementById("swap-price").value = (packPrice / packCount).toFixed(2);
+      document.getElementById("swap-price").value = formatInputDecimal(packPrice / packCount);
       if (!noteEl.value || noteEl.dataset.autoFilled === "true") {
         noteEl.value = `Multipack: ${getCurrency()}${packPrice} / ${packCount}`;
         noteEl.dataset.autoFilled = "true";
@@ -1646,10 +1702,10 @@
   }
 
   function updateSettingsMultipackCalc() {
-    const packTotal = Number(document.getElementById("setting-pack-total").value);
+    const packTotal = parseLocaleNumber(document.getElementById("setting-pack-total").value);
     const packSize = Number(document.getElementById("setting-pack-size").value);
     if (packTotal > 0 && packSize >= 1) {
-      document.getElementById("setting-default-price").value = (packTotal / packSize).toFixed(2);
+      document.getElementById("setting-default-price").value = formatInputDecimal(packTotal / packSize);
     }
   }
 
@@ -1720,7 +1776,8 @@
     const payload = {
       printer_ip: document.getElementById("setting-ip").value.trim(),
       currency: document.getElementById("setting-currency").value.trim() || "€",
-      default_ink_price: Number(document.getElementById("setting-default-price").value || 0),
+      locale: document.getElementById("setting-locale")?.value || "auto",
+      default_ink_price: parseLocaleNumber(document.getElementById("setting-default-price").value) || 0,
       apply_default_to_all: Boolean(applyDefaultToAll),
       idle_reminder_enabled: Boolean(document.getElementById("setting-reminder-enabled").checked),
       idle_reminder_days: parseInt(document.getElementById("setting-reminder-days").value, 10) || 7,
@@ -1748,12 +1805,12 @@
     const rows = Array.from(document.querySelectorAll("#cartridges-tbody tr[data-channel]"));
     const cartridges = rows.map((row) => ({
       channel: row.dataset.channel,
-      unit_price: Number(row.querySelector(".cart-price-input").value || 0),
+      unit_price: parseLocaleNumber(row.querySelector(".cart-price-input").value) || 0,
       last_changed: row.querySelector(".cart-date-input").value || null,
     }));
 
     const defaultPriceEl = document.getElementById("setting-default-price");
-    const defaultInkPrice = Number(defaultPriceEl.value || 0);
+    const defaultInkPrice = parseLocaleNumber(defaultPriceEl.value) || 0;
     const prevDefault = Number(state.data?.settings?.default_ink_price ?? 0);
 
     setLoading(btn, true);
@@ -1944,7 +2001,7 @@
       e.preventDefault();
       const channel = document.getElementById("swap-channel").value;
       const date = document.getElementById("swap-date").value;
-      const unit_price = Number(document.getElementById("swap-price").value || 0);
+      const unit_price = parseLocaleNumber(document.getElementById("swap-price").value) || 0;
       const note = document.getElementById("swap-note").value.trim();
       const body = { channel, date, unit_price };
       if (note) body.note = note;

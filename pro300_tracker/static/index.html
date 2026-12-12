@@ -216,6 +216,17 @@
               <input type="text" id="setting-currency" name="currency" maxlength="6" placeholder="€" required>
             </div>
 
+            <div class="field field-locale">
+              <label for="setting-locale">Number &amp; Date Format</label>
+              <select id="setting-locale" name="locale">
+                <option value="auto">System Default</option>
+                <option value="fi-FI">Finnish (1 234,56 · 12.12.2026)</option>
+                <option value="de-DE">European (1.234,56 · 12.12.2026)</option>
+                <option value="en-GB">UK (1,234.56 · 12/12/2026)</option>
+                <option value="en-US">US (1,234.56 · 12/12/2026)</option>
+              </select>
+            </div>
+
             <div class="field field-reminder">
               <label>Idle Print Reminder</label>
               <div class="reminder-row">
@@ -251,7 +262,7 @@
           <div class="cartridge-defaults-bar">
             <div class="cartridge-default-group">
               <label for="setting-default-price" class="cartridge-default-label">Default PFI-300 Tank Price</label>
-              <input type="number" id="setting-default-price" name="default_ink_price" class="num-input" step="0.01" min="0" placeholder="20.00" required>
+              <input type="text" inputmode="decimal" id="setting-default-price" name="default_ink_price" class="num-input" placeholder="20,00" required>
               <button type="button" class="btn btn-secondary btn-sm" id="apply-default-price-btn">
                 Apply Default to All Tanks
               </button>
@@ -259,7 +270,7 @@
 
             <div class="multipack-inline" aria-label="Multipack price calculator">
               <span class="multipack-label">Multipack helper:</span>
-              <input type="number" id="setting-pack-total" step="0.01" min="0" placeholder="Pack total" aria-label="Multipack total price">
+              <input type="text" inputmode="decimal" id="setting-pack-total" placeholder="Pack total" aria-label="Multipack total price">
               <span class="multipack-sep">÷</span>
               <input type="number" id="setting-pack-size" step="1" min="1" value="10" placeholder="10" aria-label="Tanks in pack">
               <span class="multipack-sep">tanks</span>
@@ -437,13 +448,13 @@
           </div>
           <div class="field">
             <label for="swap-price">Tank Unit Price</label>
-            <input type="number" id="swap-price" name="unit_price" step="0.01" min="0" required>
+            <input type="text" inputmode="decimal" id="swap-price" name="unit_price" required>
           </div>
         </div>
         <div class="multipack-box">
           <span class="multipack-box-title">Multipack calculator (optional)</span>
           <div class="multipack-inline">
-            <input type="number" id="swap-pack-price" step="0.01" min="0" placeholder="Pack price (e.g. 185)" aria-label="Multipack price">
+            <input type="text" inputmode="decimal" id="swap-pack-price" placeholder="Pack price (e.g. 185)" aria-label="Multipack price">
             <span class="multipack-sep">÷</span>
             <input type="number" id="swap-pack-count" step="1" min="1" value="10" placeholder="10" aria-label="Tanks in pack">
             <span class="multipack-sep">tanks</span>
