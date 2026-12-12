@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PRO-300 Tracker</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-title-row">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <h1>PRO-300 Tracker</h1>
+          </div>
+          <p class="brand-subtitle" id="header-subtitle">Connecting…</p>
+        </div>
+
+        <nav class="tab-nav" aria-label="Primary Navigation">
+          <button type="button" class="tab-btn is-active" data-tab="spend" aria-selected="true">
+            Spend
+          </button>
+          <button type="button" class="tab-btn" data-tab="ink" aria-selected="false">
+            Ink Levels
+          </button>
+          <button type="button" class="tab-btn" data-tab="settings" aria-selected="false">
+            Settings
+          </button>
+          <button type="button" class="tab-btn" data-tab="info" aria-selected="false">
+            Info
+          </button>
+        </nav>
+
+        <div class="header-actions">
+          <button type="button" class="btn btn-primary" id="poll-btn">
+            <span class="spinner" aria-hidden="true"></span>
+            <span class="btn-label">Poll Printer</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <main class="main-content">
+      <!-- TAB 1: SPEND -->
+      <section id="tab-spend" class="tab-panel is-active">
+        <section class="card spend-overview-card">
+          <div class="spend-controls-row">
+            <div class="spend-range-group">
+              <label for="date-range-preset" class="spend-range-label">Date Range</label>
+              <select id="date-range-preset" aria-label="Date range preset">
+                <option value="6m">Past 6 Months</option>
+                <option value="12m" selected>Past 12 Months</option>
+                <option value="24m">Past 24 Months</option>
+                <option value="all">All Time</option>
+                <option value="custom">Custom</option>
+              </select>
+              <div class="custom-date-inputs" id="custom-date-inputs" hidden>
+                <input type="date" id="date-from" aria-label="Start date">
+                <span class="multipack-sep">to</span>
+                <input type="date" id="date-to" aria-label="End date">
+              </div>
+            </div>
+          </div>
+
+          <div class="spend-metrics-row">
+            <div class="spend-metric">
+              <span class="spend-metric-label">Total Spend</span>
+              <span class="spend-metric-value num" id="spend-total">—</span>
+            </div>
+            <div class="spend-metric" id="spend-ink-metric">
+              <span class="spend-metric-label">Ink</span>
+              <span class="spend-metric-value num" id="spend-ink">—</span>
+            </div>
+            <div class="spend-metric">
+              <span class="spend-metric-label">Paper</span>
+              <span class="spend-metric-value num" id="spend-paper">—</span>
+            </div>
+            <div class="spend-metric">
+              <span class="spend-metric-label">Prints</span>
+              <span class="spend-metric-value num" id="spend-prints">—</span>
+            </div>
+            <div class="spend-metric" title="Includes ink replacements, cleaning cycles &amp; paper">
+              <span class="spend-metric-label">Avg / Print</span>
+              <span class="spend-metric-value num" id="spend-avg-print">—</span>
+            </div>
+          </div>
+          <div class="monthly-chart-wrap" id="monthly-chart-wrap" hidden>
+            <div class="monthly-chart-header">
+              <span class="monthly-chart-title">Monthly Spend</span>
+              <div class="monthly-chart-legend">
+                <span class="legend-item">
+                  <span class="legend-swatch legend-ink" aria-hidden="true"></span>
+                  Ink (prorated)
+                </span>
+                <span class="legend-item">
+                  <span class="legend-swatch legend-paper" aria-hidden="true"></span>
+                  Paper
+                </span>
+                <span class="legend-item" id="legend-est-paper" hidden>
+                  <span class="legend-swatch legend-est" aria-hidden="true"></span>
+                  Est. Paper (averaged)
+                </span>
+              </div>
+            </div>
+            <div class="monthly-chart" id="monthly-chart" role="img" aria-label="Monthly spend bar chart"></div>
+          </div>
+          <p class="spend-data-note num" id="spend-data-note"></p>
+        </section>
+
+        <section class="card log-card">
+          <div class="log-header">
+            <div class="log-title-group">
+              <h2>Activity &amp; Cost Log</h2>
+              <p class="cost-summary-line num" id="cost-summary-line">
+                Ink: — · Paper: — · Total: —
+              </p>
+            </div>
+
+            <div class="log-controls">
+              <div class="filter-pills" id="event-filters" role="group" aria-label="Filter activity log">
+                <button type="button" class="pill is-active" data-filter="">All</button>
+                <button type="button" class="pill" data-filter="print">Prints</button>
+                <button type="button" class="pill" data-filter="cartridge_change">Cartridges</button>
+                <button type="button" class="pill" data-filter="maintenance">Cleaning Cycles</button>
+              </div>
+
+              <div class="log-actions">
+                <button type="button" class="btn btn-secondary" id="open-log-print-btn">+ Log Print</button>
+                <a class="btn btn-ghost" id="export-csv-link" href="/api/export/events.csv" download>Export CSV</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="prints-counter-banner num" id="prints-counter-banner" hidden></div>
+
+          <div class="table-wrap">
+            <table class="data-table events-table">
+              <thead id="events-thead">
+                <tr>
+                  <th>Item</th>
+                  <th class="num-col">Count</th>
+                  <th class="num-col">Total Cost</th>
+                </tr>
+              </thead>
+              <tbody id="events-tbody">
+                <tr>
+                  <td colspan="3" class="empty-cell">Loading activity…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 2: INK LEVELS -->
+      <section id="tab-ink" class="tab-panel" hidden>
+        <section class="card ink-card">
+          <div class="card-header">
+            <div>
+              <h2>Ink Levels</h2>
+              <p class="card-caption">Canon PFI-300 10-channel LUCIA PRO tank status</p>
+            </div>
+            <div class="card-meta" id="ink-card-meta"></div>
+          </div>
+
+          <div class="ink-rack" id="ink-rack" role="list" aria-label="PFI-300 Ink Channels">
+            <!-- Rendered by app.js -->
+          </div>
+
+          <div class="absorber-strip">
+            <div class="absorber-label">
+              <span class="absorber-title">Fixed Ink Absorber</span>
+              <span class="absorber-sub">Internal waste ink capacity</span>
+            </div>
+            <div class="absorber-meter-wrap">
+              <div class="absorber-bar-track" aria-hidden="true">
+                <div class="absorber-bar-fill" id="absorber-bar-fill" style="width: 0%;"></div>
+              </div>
+              <span class="absorber-value num" id="absorber-value">—</span>
+            </div>
+          </div>
+
+          <div class="ink-activity-strip num" id="ink-activity-strip"></div>
+        </section>
+      </section>
+
+      <!-- TAB 3: SETTINGS -->
+      <section id="tab-settings" class="tab-panel" hidden>
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Printer &amp; Display Settings</h2>
+              <p class="card-caption">Network address and display currency</p>
+            </div>
+          </div>
+
+          <form id="settings-form" class="settings-grid">
+            <div class="field field-ip">
+              <label for="setting-ip">Printer IP (optional — auto-discovered via mDNS)</label>
+              <div class="input-with-btn">
+                <input type="text" id="setting-ip" name="printer_ip" placeholder="Auto-discover or enter IP (e.g. 192.168.1.50)">
+                <button type="button" class="btn btn-secondary" id="discover-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn-label">Auto-Discover</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="field field-currency">
+              <label for="setting-currency">Currency Symbol</label>
+              <input type="text" id="setting-currency" name="currency" maxlength="6" placeholder="€" required>
+            </div>
+
+            <div class="field field-reminder">
+              <label>Idle Print Reminder</label>
+              <div class="reminder-row">
+                <label class="checkbox-label" for="setting-reminder-enabled">
+                  <input type="checkbox" id="setting-reminder-enabled" name="idle_reminder_enabled">
+                  <span>Remind when idle</span>
+                </label>
+                <div class="reminder-days-wrap" id="reminder-days-wrap">
+                  <input type="number" id="setting-reminder-days" name="idle_reminder_days" min="1" max="60" step="1" value="7" aria-label="Idle reminder days">
+                  <span class="multipack-sep">days</span>
+                </div>
+              </div>
+              <p class="field-helper">Optional daily tray reminder to run Canon's built-in Nozzle Check (7 days recommended by Canon and expert users to prevent pigment settling).</p>
+            </div>
+
+            <div class="settings-footer">
+              <button type="submit" class="btn btn-primary" id="save-settings-btn">Save Settings</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Ink Cartridges (Prices &amp; Last Changed Dates)</h2>
+              <p class="card-caption">Per-tank replacement prices and installation dates used for cost tracking</p>
+            </div>
+            <div>
+              <button type="button" class="btn btn-primary" id="save-cartridges-btn">Save Cartridge Settings</button>
+            </div>
+          </div>
+
+          <div class="cartridge-defaults-bar">
+            <div class="cartridge-default-group">
+              <label for="setting-default-price" class="cartridge-default-label">Default PFI-300 Tank Price</label>
+              <input type="number" id="setting-default-price" name="default_ink_price" class="num-input" step="0.01" min="0" placeholder="20.00" required>
+              <button type="button" class="btn btn-secondary btn-sm" id="apply-default-price-btn">
+                Apply Default to All Tanks
+              </button>
+            </div>
+
+            <div class="multipack-inline" aria-label="Multipack price calculator">
+              <span class="multipack-label">Multipack helper:</span>
+              <input type="number" id="setting-pack-total" step="0.01" min="0" placeholder="Pack total" aria-label="Multipack total price">
+              <span class="multipack-sep">÷</span>
+              <input type="number" id="setting-pack-size" step="1" min="1" value="10" placeholder="10" aria-label="Tanks in pack">
+              <span class="multipack-sep">tanks</span>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table cartridges-table">
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Tank Name</th>
+                  <th>Unit Price</th>
+                  <th>Last Changed</th>
+                  <th class="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="cartridges-tbody">
+                <!-- Rendered by app.js -->
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Paper Prices</h2>
+              <p class="card-caption">New papers are automatically added from your Canon PRO-300 media profiles (existing papers and custom prices are kept).</p>
+            </div>
+            <div>
+              <button type="button" class="btn btn-secondary btn-sm" id="sync-papers-btn">
+                <span class="spinner" aria-hidden="true"></span>
+                <span class="btn-label">Sync Profiles</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table papers-table">
+              <thead id="papers-thead">
+                <tr>
+                  <th>Paper</th>
+                  <th class="num-col">4x6</th>
+                  <th class="num-col">A4</th>
+                  <th class="num-col">A3</th>
+                  <th class="num-col">A3+</th>
+                  <th class="actions-col"></th>
+                </tr>
+              </thead>
+              <tbody id="papers-tbody">
+                <!-- Rendered by app.js -->
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 4: INFO -->
+      <section id="tab-info" class="tab-panel" hidden>
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>About &amp; Background Monitor</h2>
+              <p class="card-caption">Runtime details and automatic local background tasks</p>
+            </div>
+            <div class="info-meta-row">
+              <span class="info-meta-item">Last Updated: <strong class="num" id="info-release-date">—</strong></span>
+              <span class="info-meta-sep" aria-hidden="true">·</span>
+              <span class="info-meta-item">Process Memory: <strong class="num" id="info-memory">—</strong></span>
+            </div>
+          </div>
+
+          <div class="info-list">
+            <div class="info-item">
+              <div class="info-item-title">Canon PPL Print Watcher</div>
+              <p class="info-item-desc">
+                Automatically watches the Canon Professional Print &amp; Layout history folder every <strong>15 seconds</strong> (filename check only—no disk reads while idle), then checks the printer 15 seconds after a print completes to pair ink usage.
+              </p>
+            </div>
+            <div class="info-item">
+              <div class="info-item-title">Printer Network Poller</div>
+              <p class="info-item-desc">
+                Auto-discovers and polls your PRO-300 on the local network (via mDNS) on startup, right after each print, and every <strong>60 minutes</strong> to catch Cleaning Cycles, Cartridge Swaps, and prints from phones or other computers.
+              </p>
+            </div>
+            <div class="info-item">
+              <div class="info-item-title">Canon Media Profile Sync</div>
+              <p class="info-item-desc">
+                Reads Canon Media Configuration Tool profiles on startup and when clicking <em>Sync Profiles</em>, adding newly installed papers without modifying existing prices.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Data &amp; Monitored Paths</h2>
+              <p class="card-caption">Local database and Canon folders watched by this tracker</p>
+            </div>
+          </div>
+
+          <div class="info-paths-list">
+            <div class="info-path-row">
+              <span class="info-path-label">Database (<code>data/</code>)</span>
+              <code class="info-path" id="info-db-path">—</code>
+            </div>
+            <div class="info-path-row">
+              <span class="info-path-label">Canon PPL Print History</span>
+              <code class="info-path" id="info-ppl-dir">—</code>
+            </div>
+            <div class="info-path-row">
+              <span class="info-path-label">Canon Media Profiles</span>
+              <code class="info-path" id="info-media-dir">—</code>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: LOG PRINT -->
+  <div class="modal-backdrop" id="log-print-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="log-print-title">
+      <div class="modal-header">
+        <h3 id="log-print-title">Log Print Job</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+      </div>
+      <form id="log-print-form" class="modal-body">
+        <div class="field">
+          <label for="print-summary">Job / Photo Title</label>
+          <input type="text" id="print-summary" name="summary" placeholder="e.g. Autumn Portrait — A3+" required>
+        </div>
+        <div class="field">
+          <label for="print-paper">Paper Stock</label>
+          <select id="print-paper" name="paper_id"></select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="print-date">Date</label>
+            <input type="date" id="print-date" name="date">
+          </div>
+          <div class="field field-sheets">
+            <label for="print-sheets">Sheets</label>
+            <input type="number" id="print-sheets" name="sheets" min="1" step="1" value="1" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="print-notes">Notes (optional)</label>
+          <input type="text" id="print-notes" name="notes" placeholder="e.g. Borderless, High quality">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal>Cancel</button>
+          <button type="submit" class="btn btn-primary">Log Print</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CARTRIDGE SWAP -->
+  <div class="modal-backdrop" id="swap-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="swap-modal-title">
+      <div class="modal-header">
+        <h3 id="swap-modal-title">Record Cartridge Swap</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+      </div>
+      <form id="swap-form" class="modal-body">
+        <input type="hidden" id="swap-channel" name="channel">
+        <p class="modal-desc" id="swap-desc"></p>
+        <div class="field-row">
+          <div class="field">
+            <label for="swap-date">Swap Date</label>
+            <input type="date" id="swap-date" name="date" required>
+          </div>
+          <div class="field">
+            <label for="swap-price">Tank Unit Price</label>
+            <input type="number" id="swap-price" name="unit_price" step="0.01" min="0" required>
+          </div>
+        </div>
+        <div class="multipack-box">
+          <span class="multipack-box-title">Multipack calculator (optional)</span>
+          <div class="multipack-inline">
+            <input type="number" id="swap-pack-price" step="0.01" min="0" placeholder="Pack price (e.g. 185)" aria-label="Multipack price">
+            <span class="multipack-sep">÷</span>
+            <input type="number" id="swap-pack-count" step="1" min="1" value="10" placeholder="10" aria-label="Tanks in pack">
+            <span class="multipack-sep">tanks</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="swap-note">Note (optional)</label>
+          <input type="text" id="swap-note" name="note" placeholder="e.g. Multipack: €185 / 10">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal>Cancel</button>
+          <button type="submit" class="btn btn-primary">Confirm Swap</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT / ADD PAPER -->
+  <div class="modal-backdrop" id="paper-modal" hidden>
+    <div class="modal modal-paper" role="dialog" aria-modal="true" aria-labelledby="paper-modal-title">
+      <div class="modal-header">
+        <h3 id="paper-modal-title">Edit Paper</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+      </div>
+      <form id="paper-modal-form" class="modal-body">
+        <div class="field-row">
+          <div class="field">
+            <label for="paper-modal-type">Paper Name</label>
+            <input type="text" id="paper-modal-type" placeholder="e.g. Hahnemühle Photo Rag" required>
+          </div>
+          <div class="field field-paper-class">
+            <label for="paper-modal-class">Paper Class</label>
+            <select id="paper-modal-class">
+              <option value="matte_fine_art">Fine Art Matte</option>
+              <option value="glossy_luster">Glossy / Luster</option>
+              <option value="plain">Plain</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="paper-sizes-section">
+          <div class="paper-sizes-header">
+            <span class="paper-sizes-label">Sizes &amp; Price / Sheet</span>
+            <button type="button" class="btn btn-secondary btn-xs" id="paper-modal-add-size-btn">+ Add Size</button>
+          </div>
+          <div class="paper-sizes-list" id="paper-modal-sizes"></div>
+          <datalist id="paper-size-options">
+            <option value="4x6"></option>
+            <option value="A4"></option>
+            <option value="A3"></option>
+            <option value="A3+"></option>
+          </datalist>
+        </div>
+
+        <div class="modal-footer modal-footer-split">
+          <div>
+            <button type="button" class="btn btn-danger-ghost" id="paper-modal-delete-btn" hidden>Delete Paper</button>
+          </div>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary" id="paper-modal-save-btn">Save Paper</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CARTRIDGE HISTORY -->
+  <div class="modal-backdrop" id="cartridge-history-modal" hidden>
+    <div class="modal modal-history" role="dialog" aria-modal="true" aria-labelledby="cartridge-history-title">
+      <div class="modal-header">
+        <div>
+          <h3 id="cartridge-history-title">Cartridge History</h3>
+          <p class="modal-subtitle num" id="cartridge-history-subtitle"></p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-wrap history-table-wrap">
+          <table class="data-table history-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Price Paid</th>
+                <th>Note</th>
+                <th class="actions-col"></th>
+              </tr>
+            </thead>
+            <tbody id="cartridge-history-tbody"></tbody>
+          </table>
+        </div>
+        <div class="modal-footer modal-footer-split">
+          <div>
+            <button type="button" class="btn btn-secondary btn-sm" id="history-add-change-btn">+ Add Past Change</button>
+          </div>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-modal>Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

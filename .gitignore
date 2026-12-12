@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+dist/
+build/
+*.spec
+*.db
+*.db-wal
+*.db-shm
+.pytest_cache/
+baseline_cartridge_changes.json
+pro300_tracker_plan.md
