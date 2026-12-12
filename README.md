@@ -42,3 +42,8 @@ python -m venv .venv
 The compiled executable is written to `dist/PRO300-Tracker.exe`.
 
 > **First run:** Click **Poll Printer** (or open **Settings → Auto-Discover**) to detect your PRO-300 automatically, then review your currency, ink, and paper prices in **Settings**. Open **Info** anytime to see background polling intervals, data paths, and memory usage.
+
+## License
+This project is licensed under the [MIT License](LICENSE).
+
+*Coding done with Gemini and Antigravity.*
