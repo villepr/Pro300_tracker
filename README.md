@@ -2,7 +2,7 @@
 
 A lightweight Windows desktop & system tray app for tracking **Canon imagePROGRAF PRO-300** ink levels, cartridge replacements, cleaning cycles, paper usage, and real printing costs.
 
-*(Screenshots coming soon)*
+![Spend and Activity Log](assets/screenshots/spend.png)
 
 ## Features
 - **Live 10-Channel Ink Levels:** Auto-discovers your PRO-300 over the local network (mDNS) and tracks all 10 PFI-300 tanks (1% resolution), the Fixed Ink Absorber, and time since your last print and cleaning cycle.
@@ -10,7 +10,7 @@ A lightweight Windows desktop & system tray app for tracking **Canon imagePROGRA
 - **Automatic Print & Cleaning Cycle Tracking:** Runs silently in the Windows system tray, logging Canon Professional Print & Layout jobs, cartridge swaps, cleaning cycles, and external (phone/Mac) prints automatically.
 - **Optional Idle Print Reminder:** Enable a customizable daily tray reminder to run Canon's built-in Nozzle Check (7 days recommended by Canon and expert users to prevent pigment settling).
 - **Per-Tank & Per-Paper Pricing:** Set default or per-tank cartridge prices (with a multipack calculator and editable history) and auto-sync Canon & custom paper profiles sorted by usage.
-- **Private & Local:** All personal settings and history stay offline inside the `data/` folder next to the app.
+- **Private & Local:** All personal settings and history stay offline in `%LOCALAPPDATA%\PRO300-Tracker\` (overrideable via `PRO300_TRACKER_DATA_DIR`).
 
 ## Requirements
 - Windows 10 or 11 (uses built-in Microsoft Edge app window)
@@ -23,7 +23,7 @@ A lightweight Windows desktop & system tray app for tracking **Canon imagePROGRA
 ### Standalone Executable (Recommended)
 1. Download **`PRO300-Tracker.exe`** from **GitHub Releases** into its own folder (no Python installation required).
 2. Double-click **`PRO300-Tracker.exe`** — it starts silently in the Windows system tray and opens the dashboard.
-3. Right-click the tray icon to open the window, poll manually, enable **Start with Windows**, or quit. Your database is stored in a `data/` subfolder right beside the executable.
+3. Right-click the tray icon to open the window, poll manually, enable **Start with Windows**, or quit. Your database is stored in `%LOCALAPPDATA%\PRO300-Tracker\` so moving or upgrading the executable keeps your history intact.
 
 ### Run from Source
 ```powershell

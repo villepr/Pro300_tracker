@@ -21,6 +21,7 @@ from .config import (
     DEFAULT_PAPERS,
     DEFAULT_PRINTER_IP,
     LEGACY_BASELINE_PATH,
+    LEGACY_DATA_DIR,
     LEGACY_DB_PATH,
     PAPER_SIZE_DIMS,
 )
@@ -45,22 +46,41 @@ def _now_iso() -> str:
 
 
 def _migrate_legacy_data_files() -> None:
-    """Move legacy root-level user data files into the dedicated data/ subfolder once."""
+    """Move legacy app-folder data files into %LOCALAPPDATA%\\PRO300-Tracker once."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if not DB_PATH.exists() and LEGACY_DB_PATH.is_file():
-        for suffix in ("", "-wal", "-shm"):
-            src = Path(f"{LEGACY_DB_PATH}{suffix}")
-            dst = Path(f"{DB_PATH}{suffix}")
-            if src.is_file() and not dst.exists():
+    legacy_db_candidates = [
+        LEGACY_DATA_DIR / "pro300_tracker.db",
+        LEGACY_DB_PATH,
+    ]
+    if not DB_PATH.exists():
+        for legacy_db in legacy_db_candidates:
+            if legacy_db.resolve() == DB_PATH.resolve():
+                continue
+            if legacy_db.is_file():
+                for suffix in ("", "-wal", "-shm"):
+                    src = Path(f"{legacy_db}{suffix}")
+                    dst = Path(f"{DB_PATH}{suffix}")
+                    if src.is_file() and not dst.exists():
+                        try:
+                            shutil.move(str(src), str(dst))
+                        except OSError:
+                            pass
+                break
+
+    legacy_baseline_candidates = [
+        LEGACY_DATA_DIR / "baseline_cartridge_changes.json",
+        LEGACY_BASELINE_PATH,
+    ]
+    if not BASELINE_PATH.exists():
+        for legacy_baseline in legacy_baseline_candidates:
+            if legacy_baseline.resolve() == BASELINE_PATH.resolve():
+                continue
+            if legacy_baseline.is_file():
                 try:
-                    shutil.move(str(src), str(dst))
+                    shutil.move(str(legacy_baseline), str(BASELINE_PATH))
                 except OSError:
                     pass
-    if not BASELINE_PATH.exists() and LEGACY_BASELINE_PATH.is_file():
-        try:
-            shutil.move(str(LEGACY_BASELINE_PATH), str(BASELINE_PATH))
-        except OSError:
-            pass
+                break
 
 
 def _load_baseline_dates(baseline_path: Path | str = BASELINE_PATH) -> dict[str, str]:

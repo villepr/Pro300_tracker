@@ -1,6 +1,7 @@
 """Core unit and FastAPI integration tests for Canon PRO-300 Tracker."""
 
 from datetime import date, timedelta
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +11,6 @@ from fastapi.testclient import TestClient
 
 from pro300_tracker.api import create_app
 from pro300_tracker.background import BackgroundMonitor
-from pro300_tracker.config import BASELINE_PATH
 from pro300_tracker.database import (
     get_full_state,
     init_db,
@@ -33,7 +33,27 @@ class TestPRO300Tracker(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.db_path = Path(self._tmp.name) / "test_tracker.db"
-        init_db(db_path=self.db_path, baseline_path=BASELINE_PATH)
+        self.baseline_path = Path(self._tmp.name) / "baseline_cartridge_changes.json"
+        self.baseline_path.write_text(
+            json.dumps(
+                {
+                    "cartridges": {
+                        "GY": {"last_changed": "2025-03-11"},
+                        "C": {"last_changed": "2025-03-11"},
+                        "PM": {"last_changed": "2025-03-11"},
+                        "M": {"last_changed": "2025-03-11"},
+                        "MBK": {"last_changed": "2026-02-22"},
+                        "PBK": {"last_changed": "2026-02-22"},
+                        "PC": {"last_changed": "2026-02-22"},
+                        "Y": {"last_changed": "2026-02-22"},
+                        "R": {"last_changed": "2026-02-22"},
+                        "CO": {"last_changed": "2026-02-22"},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        init_db(db_path=self.db_path, baseline_path=self.baseline_path)
         self.app = create_app(db_path=self.db_path)
         self.client = TestClient(self.app)
 

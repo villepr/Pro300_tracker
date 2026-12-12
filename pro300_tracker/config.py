@@ -1,5 +1,6 @@
 """Configuration and hardware/paper defaults for the Canon PRO-300 tracker."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -13,10 +14,22 @@ else:
     BASE_DIR = BUNDLE_DIR
     STATIC_DIR = Path(__file__).resolve().parent / "static"
 
+
+def _resolve_data_dir() -> Path:
+    override = os.environ.get("PRO300_TRACKER_DATA_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_app_data:
+        return Path(local_app_data) / "PRO300-Tracker"
+    return Path.home() / "AppData" / "Local" / "PRO300-Tracker"
+
+
 RELEASE_DATE_PATH = BUNDLE_DIR / "RELEASE_DATE"
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = _resolve_data_dir()
 DB_PATH = DATA_DIR / "pro300_tracker.db"
 BASELINE_PATH = DATA_DIR / "baseline_cartridge_changes.json"
+LEGACY_DATA_DIR = BASE_DIR / "data"
 LEGACY_DB_PATH = BASE_DIR / "pro300_tracker.db"
 LEGACY_BASELINE_PATH = BASE_DIR / "baseline_cartridge_changes.json"
 
