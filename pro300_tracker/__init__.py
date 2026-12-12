@@ -1,3 +1,3 @@
-"""Canon imagePROGRAF PRO-300 Ink & Cost Tracker package."""
+"""Canon imagePROGRAF PRO-300 Ink & Cost Tracker."""
 
-__version__ = "0.1.0"
+__version__ = "1.0.3"

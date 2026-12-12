@@ -54,8 +54,6 @@ def build_exe() -> Path:
         str(icon_path),
         "--add-data",
         f"{ROOT / 'pro300_tracker' / 'static'};pro300_tracker/static",
-        "--add-data",
-        f"{ROOT / 'RELEASE_DATE'};.",
         "--hidden-import",
         "uvicorn.logging",
         "--hidden-import",

@@ -12,8 +12,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import __version__
 from .background import BackgroundMonitor
-from .config import DATA_DIR, DB_PATH, RELEASE_DATE_PATH, STATIC_DIR
+from .config import DATA_DIR, DB_PATH, STATIC_DIR
 from .media_profiles import _default_media_tool_root
 from .database import (
     delete_event,
@@ -33,17 +34,6 @@ from .database import (
 )
 from .ppl_watcher import default_ppl_history_dir, sync_new_ppl_prints
 from .snmp_client import discover_pro300, poll_pro300
-
-
-def _read_release_date() -> str:
-    if RELEASE_DATE_PATH.is_file():
-        try:
-            text = RELEASE_DATE_PATH.read_text(encoding="utf-8").strip()
-            if text:
-                return text
-        except OSError:
-            pass
-    return "unknown"
 
 
 def _get_process_memory_mb() -> float | None:
@@ -191,7 +181,8 @@ def create_app(db_path: Path | str = DB_PATH) -> FastAPI:
         ppl_dir = default_ppl_history_dir()
         media_dir = _default_media_tool_root()
         return {
-            "release_date": _read_release_date(),
+            "version": __version__,
+            "release_date": __version__,
             "snmp_interval_minutes": int(BackgroundMonitor.SNMP_INTERVAL_SEC // 60),
             "ppl_interval_seconds": int(BackgroundMonitor.PPL_INTERVAL_SEC),
             "ppl_followup_delay_seconds": int(BackgroundMonitor.PPL_FOLLOWUP_SNMP_DELAY_SEC),

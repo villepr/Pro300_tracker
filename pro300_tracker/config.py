@@ -25,7 +25,6 @@ def _resolve_data_dir() -> Path:
     return Path.home() / "AppData" / "Local" / "PRO300-Tracker"
 
 
-RELEASE_DATE_PATH = BUNDLE_DIR / "RELEASE_DATE"
 DATA_DIR = _resolve_data_dir()
 DB_PATH = DATA_DIR / "pro300_tracker.db"
 BASELINE_PATH = DATA_DIR / "baseline_cartridge_changes.json"
