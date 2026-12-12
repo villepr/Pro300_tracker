@@ -613,9 +613,7 @@
       const ym = ev.timestamp ? String(ev.timestamp).slice(0, 7) : "";
       const validYm = /^\d{4}-\d{2}$/.test(ym);
       const cost = Number(ev.paper_cost || 0);
-      if (String(ev.summary || "").startsWith("Historical estimate:")) {
-        estimatedPaperTotal += cost;
-      } else if (validYm) {
+      if (validYm) {
         datedPaperByMonth.set(ym, (datedPaperByMonth.get(ym) || 0) + cost);
         if (!earliestPaperMonth || ym < earliestPaperMonth) earliestPaperMonth = ym;
         if (!latestPaperMonth || ym > latestPaperMonth) latestPaperMonth = ym;
@@ -663,14 +661,12 @@
       months
     );
 
-    estLegend.hidden = !(estimatedPaperTotal > 0);
-    const estPerMonth = estimatedPaperTotal > 0 ? estimatedPaperTotal / months.length : 0;
-
+    estLegend.hidden = true;
     const bars = months.map((m) => {
       const ink = inkByMonth.get(m) || 0;
       const paper = datedPaperByMonth.get(m) || 0;
-      const estPaper = estPerMonth;
-      const total = ink + paper + estPaper;
+      const estPaper = 0;
+      const total = ink + paper;
       return { month: m, ink, paper, estPaper, total };
     });
 
