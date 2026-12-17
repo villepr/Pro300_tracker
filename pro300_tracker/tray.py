@@ -93,6 +93,20 @@ def set_autostart(enabled: bool, script_dir: Path | None = None) -> bool:
         return False
 
 
+def toggle_autostart(
+    icon: Any | None = None,
+    script_dir: Path | None = None,
+    on_error: Callable[[str, str], None] | None = None,
+) -> bool:
+    """Toggle Windows startup entry and refresh the tray menu checkmark."""
+    ok = set_autostart(not is_autostart_enabled(), script_dir=script_dir)
+    if icon is not None:
+        icon.update_menu()
+    if not ok and on_error is not None:
+        on_error("Canon PRO-300 Tracker", "Could not update Start with Windows setting.")
+    return ok
+
+
 def _default_wait_for_server(host: str, port: int, timeout: float = 10.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -155,7 +169,7 @@ def run_tray_app(
         threading.Thread(target=monitor.poll_now, daemon=True).start()
 
     def _on_toggle_autostart(icon: pystray.Icon, item: pystray.MenuItem) -> None:
-        set_autostart(not is_autostart_enabled(), script_dir=BASE_DIR)
+        toggle_autostart(icon=icon, script_dir=BASE_DIR, on_error=_tray_notify)
 
     def _on_quit(icon: pystray.Icon, item: pystray.MenuItem) -> None:
         monitor.stop()
