@@ -572,11 +572,7 @@
                 <div class="ink-bar-fill" style="height: ${fillHeight}%; background-color: ${color};"></div>
               </div>
               <div class="ink-pct num">${level !== null ? `${level}%` : "—"}</div>
-              <div class="ink-name">${name}</div>
-              <div class="ink-meta num">
-                <span class="ink-price">${escapeHtml(price)}</span>
-                <span title="Last changed">${lastChanged}</span>
-              </div>
+              <div class="ink-name" title="${name}">${name}</div>
             </div>
           `;
         })
@@ -603,12 +599,11 @@
       lowCount > 0 ? `${lowCount} tank${lowCount > 1 ? "s" : ""} low (≤ 20%)` : "";
 
     const activity = state.data?.activity_summary || {};
-    const lastPrint = formatRelativeDays(activity.days_since_last_print);
     const lastCleaning = formatRelativeDays(activity.days_since_last_cleaning);
     const hasNozzleCheck =
       activity.days_since_last_nozzle_check !== null &&
       activity.days_since_last_nozzle_check !== undefined;
-    const activityParts = [`Last print: ${lastPrint}`];
+    const activityParts = [];
     if (hasNozzleCheck) {
       activityParts.push(`Last nozzle check: ${formatRelativeDays(activity.days_since_last_nozzle_check)}`);
     }
@@ -843,34 +838,33 @@
 
     if (evalRes.missingForced.length > 0) {
       banner.innerHTML =
-        `<span class="swap-outcome-lead-error">Empty tank excluded:</span> <strong>${escapeHtml(evalRes.missingForced.join(", "))}</strong> reaches 0% and must be swapped to resume printing.`;
+        `<span class="swap-outcome-lead-error">Empty tank excluded:</span> Include <strong>${escapeHtml(evalRes.missingForced.join(", "))}</strong> (reaches 0%).`;
     } else if (evalRes.cascades.length > 0) {
       const list = evalRes.cascades
         .map((x) => `<strong>${escapeHtml(x.channel)}</strong> (${x.before}% → ${x.after}%)`)
         .join(", ");
       banner.innerHTML =
-        `<span class="swap-outcome-lead-error">Cascade warning:</span> The -${escapeHtml(flushDropLabel)} swap flush will knock ${list} to empty or near-empty, triggering an immediate second <strong>~${escapeHtml(formatMoney(fixedFlushCost))}</strong> flush cycle.`;
+        `<span class="swap-outcome-lead-error">Cascade risk:</span> -${escapeHtml(flushDropLabel)} flush drops ${list}, triggering another <strong>~${escapeHtml(formatMoney(fixedFlushCost))}</strong> flush.`;
     } else if (evalRes.extraFlushes > Number(rec.extra_flushes ?? 0) && evalRes.lowestRemaining) {
       const lowest = evalRes.lowestRemaining;
-      const lowestPrice = cartridges.find((c) => c.channel === lowest.channel)?.unit_price ?? 0;
       banner.innerHTML =
-        `<span class="swap-outcome-lead-warn">Stranded tank ahead:</span> Skipping <strong>${escapeHtml(lowest.channel)}</strong> saves ${escapeHtml(formatMoney(lowestPrice))} upfront, but leaves it at <strong>~${lowest.after}%</strong> after the flush while the other tanks sit much higher — likely forcing a solo <strong>~${escapeHtml(formatMoney(fixedFlushCost))}</strong> flush later (<strong>-${escapeHtml(formatMoney(Math.abs(evalRes.netVal)))}</strong> net vs. bundling).`;
+        `<span class="swap-outcome-lead-warn">Stranded tank:</span> <strong>${escapeHtml(lowest.channel)}</strong> drops to <strong>~${lowest.after}%</strong> after flush — likely forcing a solo <strong>~${escapeHtml(formatMoney(fixedFlushCost))}</strong> flush later.`;
     } else if (evalRes.isRecommended) {
       const floorPct = evalRes.lowestRemaining ? evalRes.lowestRemaining.after : Math.round(100 - flushDrop);
       if (evalRes.netVal > 0) {
         const flushesSaved = Number(rec.absorber_flushes_saved || 0);
         const absNote = flushesSaved > 0
-          ? `, saves <strong>${flushesSaved} absorber flush${flushesSaved > 1 ? "es" : ""}</strong>,`
-          : ",";
+          ? ` and avoids <strong>${flushesSaved} absorber flush${flushesSaved > 1 ? "es" : ""}</strong>`
+          : "";
         banner.innerHTML =
-          `<span class="swap-outcome-lead-ok">Optimal bundle:</span> Swapping ${evalRes.count} tank${evalRes.count === 1 ? "" : "s"} forfeits <strong>${isNow ? "" : "~"}${escapeHtml(formatMoney(evalRes.forfeitedCost))}</strong> of remaining ink, delivers <strong>+${escapeHtml(formatMoney(evalRes.netVal))} net savings</strong> (${escapeHtml(rec.baseline_label || "")})${absNote} and resets your lowest tank to <strong>~${floorPct}%</strong>.`;
+          `<span class="swap-outcome-lead-ok">Optimal bundle:</span> Saves <strong>+${escapeHtml(formatMoney(evalRes.netVal))}</strong>${absNote}. Lowest tank after flush: <strong>~${floorPct}%</strong>.`;
       } else {
         banner.innerHTML =
-          `<span class="swap-outcome-lead-ok">Optimal swap:</span> No additional tanks need bundling right now. Lowest remaining tank after the -${escapeHtml(flushDropLabel)} flush will be <strong>~${floorPct}%</strong>.`;
+          `<span class="swap-outcome-lead-ok">Optimal swap:</span> No extra tanks needed. Lowest tank after flush: <strong>~${floorPct}%</strong>.`;
       }
     } else {
       banner.innerHTML =
-        `<span class="swap-outcome-lead-warn">Over-bundling:</span> Your selection includes healthy tank(s) with plenty of ink left. Removing them avoids discarding unnecessary ink (<strong>-${escapeHtml(formatMoney(Math.abs(evalRes.netVal)))}</strong> vs. recommended bundle).`;
+        `<span class="swap-outcome-lead-warn">Over-bundling:</span> Includes healthy tanks — wastes <strong>${escapeHtml(formatMoney(Math.abs(evalRes.netVal)))}</strong> vs. recommended bundle.`;
     }
 
     // Dynamic preset buttons
@@ -898,48 +892,22 @@
     });
 
     presetsEl.innerHTML = presetDefs
-      .map(
-        (p) =>
-          `<button type="button" class="btn btn-secondary btn-xs swap-preset-btn" data-channels="${escapeHtml(p.channels.join(","))}">${escapeHtml(p.label)}</button>`
-      )
+      .map((p) => {
+        const isCurrent = sameChannelSet(state.swapSelected, p.channels);
+        return `<button type="button" class="btn btn-secondary btn-xs swap-preset-btn ${isCurrent ? "is-active" : ""}" data-channels="${escapeHtml(p.channels.join(","))}">${escapeHtml(p.label)}</button>`;
+      })
       .join("");
 
-    // What-If tank checkboxes (sorted by projected level ascending)
+    // Unified Interactive Swap Bundle & After-Swap Preview table (sorted by projected level ascending)
     const sortedCarts = [...cartridges].sort((a, b) => {
       const pa = Number(projected[a.channel] ?? 100);
       const pb = Number(projected[b.channel] ?? 100);
       return pa - pb;
     });
 
-    const whatIfGrid = document.getElementById("swap-whatif-grid");
-    whatIfGrid.innerHTML = sortedCarts
-      .map((cart) => {
-        const ch = cart.channel;
-        const isSel = state.swapSelected.has(ch);
-        const proj = Number(projected[ch] ?? 0);
-        const forfeit = (proj / 100) * Number(cart.unit_price || 0);
-        const color = safeColor(cart.color_hex);
-        return `
-          <label class="swap-whatif-pill ${isSel ? "is-selected" : ""}">
-            <span class="swap-whatif-left">
-              <input type="checkbox" class="swap-whatif-cb" data-channel="${escapeHtml(ch)}" ${isSel ? "checked" : ""}>
-              <span class="swap-dot" style="background-color: ${color};"></span>
-              <span class="swap-whatif-ch">${escapeHtml(ch)}</span>
-              <span class="num">${isNow ? "" : "~"}${proj}%</span>
-            </span>
-            <span class="swap-whatif-cost num">${escapeHtml(formatMoney(forfeit))}</span>
-          </label>
-        `;
-      })
-      .join("");
-
-    // After-Swap Tank Levels Preview table
     document.getElementById("swap-preview-title").textContent =
-      `After-Swap Tank Levels Preview (Includes -${flushDropLabel} Swap Flush Across All ${cartridges.length} Channels)`;
-    document.getElementById("swap-th-at-swap").textContent = isNow ? "Live Now" : "Projected at Swap";
-    document.getElementById("swap-post-flush-floor").textContent = evalRes.lowestRemaining
-      ? `Lowest tank after flush: ${evalRes.lowestRemaining.channel} (${evalRes.lowestRemaining.after}%)`
-      : `All ${cartridges.length} tanks swapped (floor: ${Math.round(100 - flushDrop)}%)`;
+      `Swap bundle & after-swap preview (includes -${flushDropLabel} flush across all ${cartridges.length} channels)`;
+    document.getElementById("swap-th-at-swap").textContent = isNow ? "Live now" : "Projected at swap";
 
     const previewBody = document.getElementById("swap-preview-tbody");
     previewBody.innerHTML = sortedCarts
@@ -968,7 +936,10 @@
           after <= 2 ? "swap-after-danger" : after < 20 ? "swap-after-warn" : "";
 
         return `
-          <tr class="${isSel ? "is-selected-row" : ""}">
+          <tr class="swap-row ${isSel ? "is-selected-row" : ""}" data-channel="${escapeHtml(ch)}">
+            <td class="swap-check-col">
+              <input type="checkbox" class="swap-whatif-cb" data-channel="${escapeHtml(ch)}" aria-label="Include ${escapeHtml(ch)} in swap bundle" ${isSel ? "checked" : ""}>
+            </td>
             <td>
               <span class="swap-tank-cell">
                 <span class="swap-dot" style="background-color: ${color};"></span>
@@ -1549,6 +1520,21 @@
     const cleaningEvents = maintEvents.filter((ev) => !isNozzleCheckEvent(ev));
     const nozzleEvents = maintEvents.filter((ev) => isNozzleCheckEvent(ev));
 
+    if (cleaningEvents.length || nozzleEvents.length) {
+      const totalMaintEvents = cleaningEvents.length + nozzleEvents.length;
+      const totalMaintCost = cleaningEvents.reduce(
+        (s, ev) => s + Number(ev.total_cost ?? ev.ink_cost ?? 0),
+        0
+      );
+      rowsHtml.push(`
+        <tr class="summary-group-row">
+          <td>Cleaning &amp; Maintenance</td>
+          <td class="num-col num">${totalMaintEvents} event${totalMaintEvents === 1 ? "" : "s"}</td>
+          <td class="num-col num">${totalMaintCost > 0 ? `<span class="muted-cost">est. ${escapeHtml(formatMoney(totalMaintCost))}</span>` : `<span class="muted-cost">—</span>`}</td>
+        </tr>
+      `);
+    }
+
     if (cleaningEvents.length) {
       const maintCount = cleaningEvents.length;
       const maintInkPct = cleaningEvents.reduce(
@@ -1564,7 +1550,7 @@
         : `${maintCount} cycle${maintCount === 1 ? "" : "s"}`;
 
       rowsHtml.push(`
-        <tr class="summary-maint-row">
+        <tr>
           <td>Cleaning Cycles</td>
           <td class="num-col num">${escapeHtml(countText)}</td>
           <td class="num-col num"><span class="muted-cost">est. ${escapeHtml(formatMoney(maintCost))}</span></td>
@@ -1575,7 +1561,7 @@
     if (nozzleEvents.length) {
       const nozzleCount = nozzleEvents.length;
       rowsHtml.push(`
-        <tr class="summary-maint-row">
+        <tr>
           <td>Nozzle Checks</td>
           <td class="num-col num">${nozzleCount} check${nozzleCount === 1 ? "" : "s"}</td>
           <td class="num-col num"><span class="muted-cost">—</span></td>
@@ -2694,13 +2680,24 @@
       state.swapSelected = new Set(list);
       renderSwapPlan();
     });
-    document.getElementById("swap-whatif-grid").addEventListener("change", (e) => {
+    const swapPreviewBody = document.getElementById("swap-preview-tbody");
+    swapPreviewBody.addEventListener("change", (e) => {
       const cb = e.target.closest(".swap-whatif-cb");
       if (!cb || !(state.swapSelected instanceof Set)) return;
       const ch = cb.dataset.channel;
       if (!ch) return;
       if (cb.checked) state.swapSelected.add(ch);
       else state.swapSelected.delete(ch);
+      renderSwapPlan();
+    });
+    swapPreviewBody.addEventListener("click", (e) => {
+      if (e.target.closest(".swap-whatif-cb")) return;
+      const row = e.target.closest(".swap-row");
+      if (!row || !(state.swapSelected instanceof Set)) return;
+      const ch = row.dataset.channel;
+      if (!ch) return;
+      if (state.swapSelected.has(ch)) state.swapSelected.delete(ch);
+      else state.swapSelected.add(ch);
       renderSwapPlan();
     });
 
