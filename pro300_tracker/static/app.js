@@ -597,18 +597,6 @@
     }).length;
     document.getElementById("ink-card-meta").textContent =
       lowCount > 0 ? `${lowCount} tank${lowCount > 1 ? "s" : ""} low (≤ 20%)` : "";
-
-    const activity = state.data?.activity_summary || {};
-    const lastCleaning = formatRelativeDays(activity.days_since_last_cleaning);
-    const hasNozzleCheck =
-      activity.days_since_last_nozzle_check !== null &&
-      activity.days_since_last_nozzle_check !== undefined;
-    const activityParts = [];
-    if (hasNozzleCheck) {
-      activityParts.push(`Last nozzle check: ${formatRelativeDays(activity.days_since_last_nozzle_check)}`);
-    }
-    activityParts.push(`Last cleaning cycle: ${lastCleaning}`);
-    document.getElementById("ink-activity-strip").textContent = activityParts.join(" · ");
   }
 
   // --- Next Ink Swap Plan ---
@@ -777,7 +765,9 @@
       : "Next Ink Swap Plan";
 
     const modePill = document.getElementById("swap-plan-mode-pill");
-    modePill.textContent = isNow ? "Action Required" : "Planning Ahead";
+    modePill.textContent = isNow
+      ? "Action required: recommended tank swap minimizes waste"
+      : "Plan ahead and bundle tank swaps together to reduce waste.";
     modePill.classList.toggle("is-action", isNow);
 
     const headlineEl = document.getElementById("swap-plan-headline");
