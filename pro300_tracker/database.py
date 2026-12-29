@@ -374,6 +374,104 @@ def _days_since_iso(ts_str: str | None) -> int | None:
     return max(0, (datetime.now().date() - parsed_date).days)
 
 
+def _parse_details_json(raw: str | None) -> dict[str, Any]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except (json.JSONDecodeError, TypeError):
+        return {}
+
+
+def _is_nozzle_check_event(details: dict[str, Any]) -> bool:
+    return bool(details.get("nozzle_check")) if isinstance(details, dict) else False
+
+
+def _is_major_cleaning_event(ink_delta_pct: float, details: dict[str, Any]) -> bool:
+    if _is_nozzle_check_event(details):
+        return False
+    drops = details.get("channel_drops_pct") if isinstance(details, dict) else None
+    channels_dropped = (
+        sum(1 for v in drops.values() if isinstance(v, (int, float)) and v > 0)
+        if isinstance(drops, dict)
+        else 0
+    )
+    return channels_dropped >= 2 or abs(float(ink_delta_pct or 0.0)) >= 5.0
+
+
+def _parse_iso_sort_key(ts: str) -> tuple[int, Any]:
+    cleaned = str(ts).strip()
+    try:
+        dt = datetime.fromisoformat(cleaned)
+        if dt.tzinfo is not None:
+            dt = dt.replace(tzinfo=None)
+        return (1, dt)
+    except ValueError:
+        return (0, cleaned)
+
+
+def _select_latest_activity(
+    candidates: list[tuple[str | None, str]],
+) -> tuple[str | None, str | None]:
+    best_ts: str | None = None
+    best_key: tuple[int, Any] | None = None
+    best_type: str | None = None
+    for ts, activity_type in candidates:
+        if not ts:
+            continue
+        key = _parse_iso_sort_key(ts)
+        if best_key is None or key > best_key:
+            best_ts = ts
+            best_key = key
+            best_type = activity_type
+    return best_ts, best_type
+
+
+def _compute_idle_reminder(
+    settings: dict[str, Any],
+    activity_summary: dict[str, Any],
+    today: date | None = None,
+) -> dict[str, Any]:
+    """Compute canonical idle reminder status from settings and activity summary."""
+    today_date = today or datetime.now().date()
+    enabled = bool(settings.get("idle_reminder_enabled"))
+    threshold_days = _clamp_idle_days(settings.get("idle_reminder_days", 7))
+    days_since_last_print = activity_summary.get("days_since_last_print")
+    last_print_at = activity_summary.get("last_print_at")
+    days_since_last_activity = activity_summary.get("days_since_last_activity")
+    last_activity_at = activity_summary.get("last_activity_at")
+    last_activity_type = activity_summary.get("last_activity_type")
+
+    idle_days = days_since_last_activity
+    if idle_days is None:
+        idle_days = days_since_last_print
+
+    if idle_days is None:
+        started_at = settings.get("tracking_started_at")
+        if started_at:
+            try:
+                started_date = date.fromisoformat(str(started_at).strip()[:10])
+                idle_days = max(0, (today_date - started_date).days)
+            except ValueError:
+                idle_days = None
+
+    is_due = bool(enabled and idle_days is not None and idle_days >= threshold_days)
+    return {
+        "enabled": enabled,
+        "threshold_days": threshold_days,
+        "idle_days": idle_days,
+        "days_since_last_print": days_since_last_print,
+        "has_prints": last_print_at is not None,
+        "last_print_at": last_print_at,
+        "last_activity_at": last_activity_at,
+        "last_activity_type": last_activity_type,
+        "days_since_last_activity": days_since_last_activity,
+        "has_activity": last_activity_at is not None,
+        "is_due": is_due,
+    }
+
+
 def _get_settings_dict(conn: sqlite3.Connection) -> dict[str, Any]:
     rows = conn.execute("SELECT key, value FROM settings").fetchall()
     raw = {row["key"]: row["value"] for row in rows}
@@ -475,10 +573,73 @@ def get_full_state(db_path: Path | str = DB_PATH) -> dict[str, Any]:
             ).fetchone()
             last_print_at = fallback_row["ts"] if fallback_row and fallback_row["ts"] else None
 
-        maint_ts_row = conn.execute(
-            "SELECT MAX(timestamp) AS ts FROM events WHERE event_type = 'maintenance'"
-        ).fetchone()
-        last_cleaning_at = maint_ts_row["ts"] if maint_ts_row and maint_ts_row["ts"] else None
+        maint_rows = conn.execute(
+            """
+            SELECT timestamp, ink_delta_pct, details_json
+            FROM events
+            WHERE event_type = 'maintenance'
+            ORDER BY timestamp DESC, id DESC
+            """
+        ).fetchall()
+        last_cleaning_at: str | None = None
+        last_nozzle_check_at: str | None = None
+        last_major_cleaning_at: str | None = None
+        for row in maint_rows:
+            ts = row["timestamp"]
+            if not ts:
+                continue
+            details = _parse_details_json(row["details_json"])
+            if _is_nozzle_check_event(details):
+                if last_nozzle_check_at is None:
+                    last_nozzle_check_at = ts
+            else:
+                if last_cleaning_at is None:
+                    last_cleaning_at = ts
+                if last_major_cleaning_at is None and _is_major_cleaning_event(
+                    row["ink_delta_pct"], details
+                ):
+                    last_major_cleaning_at = ts
+            if last_cleaning_at and last_nozzle_check_at and last_major_cleaning_at:
+                break
+
+        swap_rows = conn.execute(
+            """
+            SELECT timestamp, details_json
+            FROM events
+            WHERE event_type = 'cartridge_change'
+            ORDER BY timestamp DESC, id DESC
+            """
+        ).fetchall()
+        last_cartridge_swap_at: str | None = None
+        for row in swap_rows:
+            ts = row["timestamp"]
+            if not ts:
+                continue
+            details = _parse_details_json(row["details_json"])
+            if details.get("source") != "baseline":
+                last_cartridge_swap_at = ts
+                break
+
+        last_activity_at, last_activity_type = _select_latest_activity(
+            [
+                (last_print_at, "print"),
+                (last_nozzle_check_at, "nozzle_check"),
+                (last_major_cleaning_at, "cleaning"),
+                (last_cartridge_swap_at, "cartridge_change"),
+            ]
+        )
+
+        activity_summary = {
+            "last_print_at": last_print_at,
+            "days_since_last_print": _days_since_iso(last_print_at),
+            "last_cleaning_at": last_cleaning_at,
+            "days_since_last_cleaning": _days_since_iso(last_cleaning_at),
+            "last_nozzle_check_at": last_nozzle_check_at,
+            "days_since_last_nozzle_check": _days_since_iso(last_nozzle_check_at),
+            "last_activity_at": last_activity_at,
+            "days_since_last_activity": _days_since_iso(last_activity_at),
+            "last_activity_type": last_activity_type,
+        }
 
         return {
             "settings": settings,
@@ -493,12 +654,8 @@ def get_full_state(db_path: Path | str = DB_PATH) -> dict[str, Any]:
                 "logged_prints": int(agg["logged_prints"]),
                 "maintenance_events": int(agg["maintenance_events"]),
             },
-            "activity_summary": {
-                "last_print_at": last_print_at,
-                "days_since_last_print": _days_since_iso(last_print_at),
-                "last_cleaning_at": last_cleaning_at,
-                "days_since_last_cleaning": _days_since_iso(last_cleaning_at),
-            },
+            "activity_summary": activity_summary,
+            "idle_reminder": _compute_idle_reminder(settings, activity_summary),
         }
 
 
@@ -916,6 +1073,37 @@ def log_manual_print(
             total_cost=paper_cost,
             notes=(notes or "").strip(),
             details=details,
+        )
+
+
+def log_nozzle_check(
+    date_str: str | None = None,
+    notes: str = "",
+    db_path: Path | str = DB_PATH,
+) -> dict[str, Any]:
+    """Log a manual Nozzle Check maintenance event with zero cost."""
+    clean_date = date_str.strip() if date_str else ""
+    if clean_date:
+        try:
+            parsed = date.fromisoformat(clean_date[:10])
+        except ValueError as exc:
+            raise ValueError("Invalid date format (expected YYYY-MM-DD)") from exc
+        timestamp = _now_iso() if parsed == date.today() else f"{parsed.isoformat()}T12:00:00"
+    else:
+        timestamp = _now_iso()
+
+    with _connect(db_path) as conn:
+        return _insert_event(
+            conn,
+            timestamp=timestamp,
+            event_type="maintenance",
+            summary="Nozzle Check",
+            ink_delta_pct=0.0,
+            ink_cost=0.0,
+            paper_cost=0.0,
+            total_cost=0.0,
+            notes=(notes or "").strip(),
+            details={"source": "manual", "nozzle_check": True},
         )
 
 

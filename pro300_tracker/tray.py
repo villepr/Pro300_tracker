@@ -17,6 +17,12 @@ from PIL import Image, ImageDraw
 from .api import app
 from .background import BackgroundMonitor
 from .config import BASE_DIR, DB_PATH, IS_FROZEN
+from .notifications import (
+    IDLE_REMINDER_TAG,
+    clear_windows_toast,
+    notify_user,
+    register_windows_aumid,
+)
 
 try:
     import winreg
@@ -96,7 +102,7 @@ def set_autostart(enabled: bool, script_dir: Path | None = None) -> bool:
 def toggle_autostart(
     icon: Any | None = None,
     script_dir: Path | None = None,
-    on_error: Callable[[str, str], None] | None = None,
+    on_error: Callable[[str, str], Any] | None = None,
 ) -> bool:
     """Toggle Windows startup entry and refresh the tray menu checkmark."""
     ok = set_autostart(not is_autostart_enabled(), script_dir=script_dir)
@@ -150,17 +156,35 @@ def run_tray_app(
     icon_ready = threading.Event()
     icon_holder: dict[str, pystray.Icon | None] = {"icon": None}
 
-    def _tray_notify(title: str, message: str) -> None:
+    def _fallback_pystray_notify(title: str, message: str) -> bool:
         tray_icon = icon_holder["icon"]
         if tray_icon is None or not icon_ready.is_set():
-            return
+            return False
         try:
-            if getattr(tray_icon, "visible", True):
-                tray_icon.notify(message, title)
+            if not getattr(tray_icon, "visible", True):
+                return False
+            tray_icon.notify(message, title)
+            return True
         except Exception:
-            pass
+            return False
 
-    monitor = BackgroundMonitor(db_path=DB_PATH, on_notify=_tray_notify)
+    def _tray_notify(title: str, message: str) -> bool:
+        is_idle = "idle reminder" in title.lower()
+        ok, _ = notify_user(
+            title,
+            message,
+            launch_url=url,
+            tag=IDLE_REMINDER_TAG if is_idle else None,
+            scenario="reminder" if is_idle else "default",
+            fallback_tray_notify=_fallback_pystray_notify,
+        )
+        return ok
+
+    monitor = BackgroundMonitor(
+        db_path=DB_PATH,
+        on_notify=_tray_notify,
+        on_clear_idle=lambda: clear_windows_toast(IDLE_REMINDER_TAG),
+    )
 
     def _on_open(icon: pystray.Icon, item: pystray.MenuItem) -> None:
         open_fn(url, False)
@@ -199,6 +223,10 @@ def run_tray_app(
     def _setup(tray_icon: pystray.Icon) -> None:
         tray_icon.visible = True
         icon_ready.set()
+        try:
+            register_windows_aumid()
+        except Exception:
+            pass
         monitor.start()
         if open_on_start:
             open_fn(url, False)

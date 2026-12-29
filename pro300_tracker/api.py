@@ -5,9 +5,10 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import ctypes
 from pathlib import Path
+import threading
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException, Query, Response
+from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -25,6 +26,7 @@ from .database import (
     list_events,
     log_manual_cartridge_change,
     log_manual_print,
+    log_nozzle_check,
     record_snapshot,
     sync_media_profiles,
     update_cartridges,
@@ -32,6 +34,7 @@ from .database import (
     update_settings,
     upsert_paper,
 )
+from .notifications import IDLE_REMINDER_TAG, clear_windows_toast, notify_user
 from .ppl_watcher import default_ppl_history_dir, sync_new_ppl_prints
 from .snmp_client import discover_pro300, poll_pro300
 
@@ -86,6 +89,32 @@ class ManualCartridgeChangeRequest(BaseModel):
     date_str: str | None = None
     unit_price: float | None = Field(default=None, ge=0)
     note: str = ""
+
+
+class NozzleCheckRequest(BaseModel):
+    date: str | None = None
+    notes: str = ""
+
+
+def _clear_idle_toast_if_live_db(target_db_path: Path | str) -> None:
+    """Clear the Windows idle reminder toast in the background when mutating the live DB."""
+    try:
+        if Path(target_db_path).resolve() != DB_PATH.resolve():
+            return
+    except OSError:
+        return
+
+    def _worker() -> None:
+        try:
+            clear_windows_toast(IDLE_REMINDER_TAG)
+        except Exception:
+            pass
+
+    threading.Thread(
+        target=_worker,
+        name="ClearIdleToast",
+        daemon=True,
+    ).start()
 
 
 class UpdateEventRequest(BaseModel):
@@ -281,6 +310,20 @@ def create_app(db_path: Path | str = DB_PATH) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _clear_idle_toast_if_live_db(db_path)
+        return {"event": event, "state": get_full_state(db_path=db_path)}
+
+    @app.post("/api/events/nozzle-check")
+    def api_nozzle_check(payload: NozzleCheckRequest | None = Body(default=None)) -> dict[str, Any]:
+        try:
+            event = log_nozzle_check(
+                date_str=payload.date if payload else None,
+                notes=payload.notes if payload else "",
+                db_path=db_path,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _clear_idle_toast_if_live_db(db_path)
         return {"event": event, "state": get_full_state(db_path=db_path)}
 
     @app.post("/api/events/cartridge-change")
@@ -296,6 +339,7 @@ def create_app(db_path: Path | str = DB_PATH) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _clear_idle_toast_if_live_db(db_path)
         return {"event": event, "state": get_full_state(db_path=db_path)}
 
     @app.patch("/api/events/{event_id}")
@@ -339,6 +383,32 @@ def create_app(db_path: Path | str = DB_PATH) -> FastAPI:
             db_path=db_path,
         )
         return {"settings": settings, "state": get_full_state(db_path=db_path)}
+
+    @app.post("/api/notifications/test")
+    def api_test_notification(request: Request) -> dict[str, Any]:
+        launch_url = str(request.base_url).rstrip("/")
+        state = get_full_state(db_path=db_path)
+        idle_days = (state.get("idle_reminder") or {}).get("idle_days")
+        message = (
+            "Windows notifications are working! Idle print reminders will appear here "
+            "and stay in Notification Center."
+        )
+        if idle_days is not None:
+            day_word = "day" if idle_days == 1 else "days"
+            message = f"{message} ({idle_days} {day_word} since last print.)"
+
+        ok, method = notify_user(
+            "Canon PRO-300 Tracker — Test Notification",
+            message,
+            launch_url=launch_url,
+            tag="test-notification",
+            scenario="default",
+        )
+        return {
+            "ok": ok,
+            "method": method,
+            "error": None if ok else "Could not send a Windows notification.",
+        }
 
     @app.post("/api/ppl/sync")
     def api_sync_ppl(payload: PPLSyncRequest | None = Body(default=None)) -> dict[str, Any]:

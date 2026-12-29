@@ -72,6 +72,7 @@
     editingPaperType: null,
     editingPaperRows: [],
     historyChannel: null,
+    dismissedIdleKey: null,
   };
 
   // --- Helpers ---
@@ -166,6 +167,27 @@
       const hh = String(parsed.getHours()).padStart(2, "0");
       const min = String(parsed.getMinutes()).padStart(2, "0");
       return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+    }
+  }
+
+  function formatDateOnly(ts) {
+    if (!ts) return null;
+    const raw = String(ts).trim();
+    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+      ? new Date(`${raw}T12:00:00`)
+      : new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat(getActiveLocale(), {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(parsed);
+    } catch {
+      const yyyy = parsed.getFullYear();
+      const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+      const dd = String(parsed.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
     }
   }
 
@@ -382,12 +404,121 @@
   function renderAll() {
     if (!state.data) return;
     renderHeader();
+    renderIdleAlertBanner();
     renderInkLevels();
     renderCostSummary();
     renderEvents();
     renderSettingsForm();
     renderCartridgesTable();
     renderPapersTable();
+  }
+
+  function getIdleReminderStatus() {
+    const reminder = state.data?.idle_reminder;
+    if (reminder && typeof reminder === "object") {
+      const rawIdleDays =
+        reminder.idle_days ?? reminder.days_since_last_activity ?? reminder.days_since_last_print;
+      const idleDays =
+        rawIdleDays !== null && rawIdleDays !== undefined && !Number.isNaN(Number(rawIdleDays))
+          ? Number(rawIdleDays)
+          : null;
+      const lastPrintAt = reminder.last_print_at || null;
+      const lastActivityAt = reminder.last_activity_at || lastPrintAt;
+      const hasPrints =
+        reminder.has_prints !== undefined
+          ? Boolean(reminder.has_prints)
+          : Boolean(lastPrintAt);
+      const hasActivity =
+        reminder.has_activity !== undefined
+          ? Boolean(reminder.has_activity)
+          : Boolean(lastActivityAt || hasPrints);
+      return {
+        enabled: Boolean(reminder.enabled),
+        threshold_days: Number(reminder.threshold_days) || 7,
+        idle_days: idleDays,
+        has_prints: hasPrints,
+        has_activity: hasActivity,
+        last_print_at: lastPrintAt,
+        last_activity_at: lastActivityAt,
+        last_activity_type: reminder.last_activity_type || (lastPrintAt ? "print" : null),
+        is_due: Boolean(reminder.is_due),
+      };
+    }
+
+    const settings = state.data?.settings || {};
+    const activity = state.data?.activity_summary || {};
+    const enabled = Boolean(settings.idle_reminder_enabled);
+    const thresholdDays = Number(settings.idle_reminder_days) || 7;
+    const rawDays = activity.days_since_last_activity ?? activity.days_since_last_print;
+    const idleDays =
+      rawDays !== null && rawDays !== undefined && !Number.isNaN(Number(rawDays))
+        ? Number(rawDays)
+        : null;
+    const lastPrintAt = activity.last_print_at || null;
+    const lastActivityAt = activity.last_activity_at || lastPrintAt;
+    const hasPrints =
+      activity.has_prints !== undefined
+        ? Boolean(activity.has_prints)
+        : Boolean(lastPrintAt);
+    const hasActivity =
+      activity.has_activity !== undefined
+        ? Boolean(activity.has_activity)
+        : Boolean(lastActivityAt || hasPrints || idleDays !== null);
+    return {
+      enabled,
+      threshold_days: thresholdDays,
+      idle_days: idleDays,
+      has_prints: hasPrints,
+      has_activity: hasActivity,
+      last_print_at: lastPrintAt,
+      last_activity_at: lastActivityAt,
+      last_activity_type: activity.last_activity_type || (lastPrintAt ? "print" : null),
+      is_due: enabled && idleDays !== null && idleDays >= thresholdDays,
+    };
+  }
+
+  function getIdleDismissKey(status) {
+    const idleDays = status.idle_days ?? "";
+    const lastActivityAt = status.last_activity_at || status.last_print_at || "";
+    const thresholdDays = status.threshold_days ?? "";
+    return `${idleDays}|${lastActivityAt}|${thresholdDays}`;
+  }
+
+  function renderIdleAlertBanner() {
+    const banner = document.getElementById("idle-alert-banner");
+    const titleEl = document.getElementById("idle-alert-title");
+    const messageEl = document.getElementById("idle-alert-message");
+    if (!banner || !titleEl || !messageEl) return;
+
+    const status = getIdleReminderStatus();
+    if (!status.enabled || !status.is_due || status.idle_days === null) {
+      banner.hidden = true;
+      return;
+    }
+
+    const dismissKey = getIdleDismissKey(status);
+    if (state.dismissedIdleKey === dismissKey) {
+      banner.hidden = true;
+      return;
+    }
+
+    const days = status.idle_days;
+    const dayWord = days === 1 ? "day" : "days";
+    titleEl.textContent = `Printer idle for ${days} ${dayWord}`;
+
+    const nozzleTip = `(${status.threshold_days}-day reminder). Run a quick Nozzle Check from the printer menu to help prevent heavy cleaning cycles.`;
+    if (!status.has_activity) {
+      messageEl.textContent = `— No prints or nozzle checks logged since tracking started ${nozzleTip}`;
+    } else {
+      const formattedDate = formatDateOnly(status.last_activity_at || status.last_print_at);
+      if (formattedDate) {
+        messageEl.textContent = `— No printhead activity since ${formattedDate} ${nozzleTip}`;
+      } else {
+        messageEl.textContent = `— No printhead activity in ${days} ${dayWord} ${nozzleTip}`;
+      }
+    }
+
+    banner.hidden = false;
   }
 
   function renderHeader() {
@@ -471,8 +602,15 @@
     const activity = state.data?.activity_summary || {};
     const lastPrint = formatRelativeDays(activity.days_since_last_print);
     const lastCleaning = formatRelativeDays(activity.days_since_last_cleaning);
-    document.getElementById("ink-activity-strip").textContent =
-      `Last print: ${lastPrint} · Last cleaning cycle: ${lastCleaning}`;
+    const hasNozzleCheck =
+      activity.days_since_last_nozzle_check !== null &&
+      activity.days_since_last_nozzle_check !== undefined;
+    const activityParts = [`Last print: ${lastPrint}`];
+    if (hasNozzleCheck) {
+      activityParts.push(`Last nozzle check: ${formatRelativeDays(activity.days_since_last_nozzle_check)}`);
+    }
+    activityParts.push(`Last cleaning cycle: ${lastCleaning}`);
+    document.getElementById("ink-activity-strip").textContent = activityParts.join(" · ");
   }
 
   const DAY_MS = 86400000;
@@ -820,6 +958,10 @@
     return entries.map(([size, qty]) => `${qty} ${escapeHtml(size)}`).join(" · ");
   }
 
+  function isNozzleCheckEvent(ev) {
+    return Boolean(ev?.details?.nozzle_check);
+  }
+
   function renderAllSummary(thead, tbody) {
     thead.innerHTML = `
       <tr>
@@ -961,15 +1103,18 @@
       }
     }
 
-    // Group 3: Cleaning Cycles (only if maintenance events exist)
+    // Group 3: Cleaning Cycles & Nozzle Checks (only if maintenance events exist)
     const maintEvents = events.filter((ev) => ev.event_type === "maintenance");
-    if (maintEvents.length) {
-      const maintCount = maintEvents.length;
-      const maintInkPct = maintEvents.reduce(
+    const cleaningEvents = maintEvents.filter((ev) => !isNozzleCheckEvent(ev));
+    const nozzleEvents = maintEvents.filter((ev) => isNozzleCheckEvent(ev));
+
+    if (cleaningEvents.length) {
+      const maintCount = cleaningEvents.length;
+      const maintInkPct = cleaningEvents.reduce(
         (s, ev) => s + Math.abs(Number(ev.ink_delta_pct || 0)),
         0
       );
-      const maintCost = maintEvents.reduce(
+      const maintCost = cleaningEvents.reduce(
         (s, ev) => s + Number(ev.total_cost ?? ev.ink_cost ?? 0),
         0
       );
@@ -982,6 +1127,17 @@
           <td>Cleaning Cycles</td>
           <td class="num-col num">${escapeHtml(countText)}</td>
           <td class="num-col num"><span class="muted-cost">est. ${escapeHtml(formatMoney(maintCost))}</span></td>
+        </tr>
+      `);
+    }
+
+    if (nozzleEvents.length) {
+      const nozzleCount = nozzleEvents.length;
+      rowsHtml.push(`
+        <tr class="summary-maint-row">
+          <td>Nozzle Checks</td>
+          <td class="num-col num">${nozzleCount} check${nozzleCount === 1 ? "" : "s"}</td>
+          <td class="num-col num"><span class="muted-cost">—</span></td>
         </tr>
       `);
     }
@@ -1054,7 +1210,7 @@
     tbody.innerHTML = events
       .map((ev) => {
         const dateCell = `<td class="num" style="white-space: nowrap;">${escapeHtml(formatTimestamp(ev.timestamp))}</td>`;
-        const deleteBtnHtml = `<button type="button" class="btn btn-ghost btn-xs delete-event-btn" data-event-id="${Number(ev.id)}" title="Delete print entry" aria-label="Delete print entry">&times;</button>`;
+        const deleteBtnHtml = `<button type="button" class="btn btn-ghost btn-xs delete-event-btn" data-event-id="${Number(ev.id)}" data-event-label="print entry" title="Delete print entry" aria-label="Delete print entry">&times;</button>`;
 
         if (activeFilter === "print") {
           const notesLine = ev.notes
@@ -1106,12 +1262,23 @@
         }
 
         if (activeFilter === "maintenance") {
-          const inkPct = ev.ink_delta_pct !== null && ev.ink_delta_pct !== undefined
-            ? `-${Math.abs(Number(ev.ink_delta_pct))}%`
-            : "—";
           const notesLine = ev.notes && ev.notes !== ev.summary
             ? `<span class="details-sub">${escapeHtml(ev.notes)}</span>`
             : "";
+          if (isNozzleCheckEvent(ev)) {
+            const nozzleDeleteBtnHtml = `<button type="button" class="btn btn-ghost btn-xs delete-event-btn" data-event-id="${Number(ev.id)}" data-event-label="Nozzle Check entry" title="Delete Nozzle Check entry" aria-label="Delete Nozzle Check entry">&times;</button>`;
+            return `
+              <tr>
+                ${dateCell}
+                <td><span>${escapeHtml(ev.summary || "—")}</span>${notesLine}</td>
+                <td class="num-col num">—</td>
+                <td class="num-col num"><span class="total-cell-wrap"><span class="muted-cost">—</span>${nozzleDeleteBtnHtml}</span></td>
+              </tr>
+            `;
+          }
+          const inkPct = ev.ink_delta_pct !== null && ev.ink_delta_pct !== undefined
+            ? `-${Math.abs(Number(ev.ink_delta_pct))}%`
+            : "—";
           return `
             <tr>
               ${dateCell}
@@ -1858,10 +2025,66 @@
     }
   }
 
+  async function handleTestNotification() {
+    const btn = document.getElementById("test-notification-btn");
+    setLoading(btn, true);
+    try {
+      const res = await api("/api/notifications/test", { method: "POST" });
+      if (res?.ok) {
+        showToast("Test notification sent — check Windows Notification Center.", "success");
+      } else {
+        showToast(res?.error || "Could not send test notification.", "error");
+      }
+    } catch (err) {
+      showToast(err.message || "Could not send test notification.", "error");
+    } finally {
+      setLoading(btn, false);
+    }
+  }
+
+  async function handleLogNozzleCheck(triggerBtn) {
+    setLoading(triggerBtn, true);
+    try {
+      const res = await api("/api/events/nozzle-check", {
+        method: "POST",
+        body: {},
+      });
+      state.dismissedIdleKey = null;
+      if (res?.state) {
+        state.data = res.state;
+        renderAll();
+        await loadEvents(state.filter, true);
+      } else {
+        await refreshAll();
+      }
+      showToast("Nozzle Check logged — idle timer reset.", "success");
+    } catch (err) {
+      showToast(err.message || "Failed to log Nozzle Check.", "error");
+    } finally {
+      setLoading(triggerBtn, false);
+    }
+  }
+
   function bindEvents() {
     // Tabs
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    // Idle alert banner
+    const idleNozzleBtn = document.getElementById("idle-alert-nozzle-btn");
+    idleNozzleBtn.addEventListener("click", () => handleLogNozzleCheck(idleNozzleBtn));
+    document.getElementById("idle-alert-settings-btn").addEventListener("click", () => {
+      switchTab("settings");
+      const reminderInput = document.getElementById("setting-reminder-enabled");
+      if (reminderInput) {
+        reminderInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        reminderInput.focus({ preventScroll: true });
+      }
+    });
+    document.getElementById("idle-alert-dismiss-btn").addEventListener("click", () => {
+      state.dismissedIdleKey = getIdleDismissKey(getIdleReminderStatus());
+      document.getElementById("idle-alert-banner").hidden = true;
     });
 
     // Poll
@@ -1945,21 +2168,24 @@
     eventsTbody.addEventListener("click", async (e) => {
       const delBtn = e.target.closest(".delete-event-btn");
       if (!delBtn) return;
-      if (!window.confirm("Delete this print entry?")) return;
+      const entryLabel = delBtn.dataset.eventLabel || "entry";
+      if (!window.confirm(`Delete this ${entryLabel}?`)) return;
       const eventId = delBtn.dataset.eventId;
       delBtn.disabled = true;
       try {
         await api(`/api/events/${eventId}`, { method: "DELETE" });
         await refreshAll();
-        showToast("Deleted print entry.", "success");
+        showToast(`Deleted ${entryLabel}.`, "success");
       } catch (err) {
         delBtn.disabled = false;
-        showToast(err.message || "Failed to delete print entry.", "error");
+        showToast(err.message || `Failed to delete ${entryLabel}.`, "error");
       }
     });
 
-    // Log Print Modal
+    // Log Print Modal & 1-click Nozzle Check
     document.getElementById("open-log-print-btn").addEventListener("click", openLogPrintModal);
+    const logNozzleBtn = document.getElementById("log-nozzle-check-btn");
+    logNozzleBtn.addEventListener("click", () => handleLogNozzleCheck(logNozzleBtn));
     document.getElementById("log-print-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const summary = document.getElementById("print-summary").value.trim();
@@ -2029,6 +2255,7 @@
 
     // Settings tab
     document.getElementById("setting-reminder-enabled").addEventListener("change", syncReminderDaysInputState);
+    document.getElementById("test-notification-btn").addEventListener("click", handleTestNotification);
     document.getElementById("setting-pack-total").addEventListener("input", updateSettingsMultipackCalc);
     document.getElementById("setting-pack-size").addEventListener("input", updateSettingsMultipackCalc);
     document.getElementById("discover-btn").addEventListener("click", handleDiscover);

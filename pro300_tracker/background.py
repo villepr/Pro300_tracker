@@ -11,6 +11,8 @@ from typing import Any, Callable
 
 from .config import DB_PATH
 from .database import (
+    _is_major_cleaning_event,
+    _is_nozzle_check_event,
     get_full_state,
     record_snapshot,
     sync_media_profiles,
@@ -26,16 +28,19 @@ class BackgroundMonitor:
     PPL_INTERVAL_SEC = 15.0
     PPL_FOLLOWUP_SNMP_DELAY_SEC = 15.0
     SNMP_INTERVAL_SEC = 3600.0
+    IDLE_CHECK_INTERVAL_SEC = 60.0
 
     def __init__(
         self,
         db_path: Path | str = DB_PATH,
         ppl_history_dir: Path | str | None = None,
-        on_notify: Callable[[str, str], None] | None = None,
+        on_notify: Callable[[str, str], Any] | None = None,
+        on_clear_idle: Callable[[], Any] | None = None,
     ) -> None:
         self.db_path = db_path
         self.ppl_history_dir = ppl_history_dir
         self.on_notify = on_notify
+        self.on_clear_idle = on_clear_idle
         self._stop_event = threading.Event()
         self._poll_lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -117,17 +122,39 @@ class BackgroundMonitor:
         except Exception:
             return []
 
+    def _clear_idle_safely(self) -> None:
+        if self.on_clear_idle is None:
+            return
+        try:
+            self.on_clear_idle()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _event_resets_idle(ev: dict[str, Any]) -> bool:
+        event_type = ev.get("event_type")
+        if event_type in ("print", "cartridge_change"):
+            return True
+        if event_type == "maintenance":
+            details = ev.get("details")
+            if not isinstance(details, dict):
+                details = {}
+            if _is_nozzle_check_event(details):
+                return True
+            ink_delta = float(ev.get("ink_delta_pct") or 0.0)
+            return _is_major_cleaning_event(ink_delta, details)
+        return False
+
+    def _poll_and_handle_events(self) -> None:
+        result = self.poll_now()
+        if result is not None:
+            _, events = result
+            if any(self._event_resets_idle(ev) for ev in events):
+                self._clear_idle_safely()
+
     def check_idle_reminder(self) -> bool:
         """Fire optional idle print reminder notification once per day when threshold is reached."""
         if self.on_notify is None:
-            return False
-        try:
-            state = get_full_state(db_path=self.db_path)
-        except Exception:
-            return False
-
-        settings = state.get("settings") or {}
-        if not settings.get("idle_reminder_enabled"):
             return False
 
         today_date = date.today()
@@ -135,24 +162,44 @@ class BackgroundMonitor:
         if self._last_reminder_date == today_str:
             return False
 
-        idle_days = (state.get("activity_summary") or {}).get("days_since_last_print")
-        if idle_days is None:
-            started_at = settings.get("tracking_started_at")
-            if started_at:
-                try:
-                    started_date = date.fromisoformat(str(started_at).strip()[:10])
-                    idle_days = max(0, (today_date - started_date).days)
-                except ValueError:
-                    idle_days = None
+        try:
+            state = get_full_state(db_path=self.db_path)
+        except Exception:
+            return False
 
-        threshold = int(settings.get("idle_reminder_days") or 7)
-        if idle_days is not None and idle_days >= threshold:
+        idle_info = state.get("idle_reminder")
+        if isinstance(idle_info, dict):
+            is_due = bool(idle_info.get("is_due"))
+            idle_days = idle_info.get("idle_days")
+        else:
+            settings = state.get("settings") or {}
+            if not settings.get("idle_reminder_enabled"):
+                return False
+            activity = state.get("activity_summary") or {}
+            idle_days = activity.get("days_since_last_activity")
+            if idle_days is None:
+                idle_days = activity.get("days_since_last_print")
+            if idle_days is None:
+                started_at = settings.get("tracking_started_at")
+                if started_at:
+                    try:
+                        started_date = date.fromisoformat(str(started_at).strip()[:10])
+                        idle_days = max(0, (today_date - started_date).days)
+                    except ValueError:
+                        idle_days = None
+            threshold = int(settings.get("idle_reminder_days") or 7)
+            is_due = bool(idle_days is not None and idle_days >= threshold)
+
+        if is_due and idle_days is not None:
+            day_word = "day" if idle_days == 1 else "days"
             try:
-                self.on_notify(
+                delivered = self.on_notify(
                     "Canon PRO-300 Idle Reminder",
-                    f"No prints logged for {idle_days} days. Consider running a quick Nozzle Check from the printer menu to help prevent heavy cleaning cycles.",
+                    f"No prints or nozzle checks logged for {idle_days} {day_word}. Consider running a quick Nozzle Check from the printer menu to help prevent heavy cleaning cycles.",
                 )
             except Exception:
+                return False
+            if delivered is False:
                 return False
             self._last_reminder_date = today_str
             return True
@@ -164,22 +211,32 @@ class BackgroundMonitor:
         except Exception:
             pass
 
-        self.poll_now()
+        self._poll_and_handle_events()
         self.check_idle_reminder()
-        next_snmp_at = time.monotonic() + self.SNMP_INTERVAL_SEC
+        now = time.monotonic()
+        next_snmp_at = now + self.SNMP_INTERVAL_SEC
+        next_idle_check_at = now + self.IDLE_CHECK_INTERVAL_SEC
 
         while not self._stop_event.wait(self.PPL_INTERVAL_SEC):
             new_ppl = self._sync_ppl_once()
             now = time.monotonic()
             if new_ppl:
                 self._pending_snmp_at = now + self.PPL_FOLLOWUP_SNMP_DELAY_SEC
+                self._clear_idle_safely()
 
             if self._pending_snmp_at is not None and now >= self._pending_snmp_at:
                 self._pending_snmp_at = None
-                self.poll_now()
+                self._poll_and_handle_events()
                 self.check_idle_reminder()
-                next_snmp_at = time.monotonic() + self.SNMP_INTERVAL_SEC
+                now = time.monotonic()
+                next_snmp_at = now + self.SNMP_INTERVAL_SEC
+                next_idle_check_at = now + self.IDLE_CHECK_INTERVAL_SEC
             elif now >= next_snmp_at:
-                self.poll_now()
+                self._poll_and_handle_events()
                 self.check_idle_reminder()
-                next_snmp_at = time.monotonic() + self.SNMP_INTERVAL_SEC
+                now = time.monotonic()
+                next_snmp_at = now + self.SNMP_INTERVAL_SEC
+                next_idle_check_at = now + self.IDLE_CHECK_INTERVAL_SEC
+            elif now >= next_idle_check_at:
+                self.check_idle_reminder()
+                next_idle_check_at = time.monotonic() + self.IDLE_CHECK_INTERVAL_SEC

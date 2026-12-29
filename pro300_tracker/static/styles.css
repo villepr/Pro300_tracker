@@ -30,6 +30,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -92,6 +96,103 @@ html, body {
   font-size: 12px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Idle Alert Banner */
+.idle-alert-banner {
+  background: linear-gradient(90deg, #b91c1c 0%, #dc2626 100%);
+  color: #ffffff;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid #991b1b;
+}
+
+.idle-alert-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 10px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.idle-alert-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.idle-alert-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.idle-alert-text {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #ffffff;
+}
+
+#idle-alert-title {
+  font-weight: 650;
+}
+
+#idle-alert-message {
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.idle-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.btn-alert {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.btn-alert:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.btn-alert-primary {
+  background: #ffffff;
+  color: #b91c1c;
+  border: 1px solid #ffffff;
+  font-weight: 600;
+}
+
+.btn-alert-primary:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fef2f2;
+}
+
+.idle-alert-close {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.85);
+  font-family: inherit;
+  font-size: 19px;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.idle-alert-close:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
 }
 
 /* Tabs */
@@ -1513,6 +1614,23 @@ input:focus, select:focus {
 @media (max-width: 640px) {
   .header-inner {
     padding: 12px 16px;
+  }
+  .idle-alert-inner {
+    padding: 10px 16px;
+    gap: 10px;
+  }
+  .idle-alert-content {
+    flex-basis: 100%;
+    align-items: flex-start;
+  }
+  .idle-alert-icon {
+    margin-top: 2px;
+  }
+  .idle-alert-actions {
+    width: 100%;
+  }
+  .idle-alert-close {
+    margin-left: auto;
   }
   .main-content {
     padding: 16px 14px 36px;
