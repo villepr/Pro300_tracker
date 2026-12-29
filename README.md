@@ -5,7 +5,8 @@ A lightweight Windows desktop & system tray app for tracking **Canon imagePROGRA
 ![Spend and Activity Log](assets/screenshots/spend.png)
 
 ## Features
-- **Live 10-Channel Ink Levels:** Auto-discovers your PRO-300 over the local network (mDNS) and tracks all 10 PFI-300 tanks (1% resolution), the Fixed Ink Absorber, and time since your last print and cleaning cycle.
+- **Live 10-Channel Ink Tanks:** Auto-discovers your PRO-300 over the local network (mDNS) and tracks all 10 PFI-300 tanks (1% resolution), the Fixed Ink Absorber, and time since your last print and cleaning cycle.
+- **Smart Swap Planner & Flush Calibration:** On the **Ink Tanks** tab, the **Next Ink Swap Plan** recommends which low cartridges to bundle in a single cover-open swap to avoid cascade or stranded-tank cleaning cycles. Calibrates automatically from clean measured swaps (tracking unchanged-channel drops, new-tank priming drops, and absorber impact), shows upfront switch cost vs. forfeited ink and estimated net savings, and includes interactive What-If toggles and a post-flush levels preview.
 - **Prorated Monthly Spend & Cost per Print:** Rolling **6-month**, **12-month**, **24-month**, and **All Time** spend views with prorated monthly ink costs and CSV export.
 - **Automatic Print & Cleaning Cycle Tracking:** Runs silently in the Windows system tray, logging Canon Professional Print & Layout jobs, cartridge swaps, cleaning cycles, and external (phone/Mac) prints automatically.
 - **Optional Idle Print Reminder:** Enable a customizable daily tray reminder to run Canon's built-in Nozzle Check (7 days recommended by Canon and expert users to prevent pigment settling).

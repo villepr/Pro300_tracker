@@ -24,7 +24,7 @@
             Spend
           </button>
           <button type="button" class="tab-btn" data-tab="ink" aria-selected="false">
-            Ink Levels
+            Ink Tanks
           </button>
           <button type="button" class="tab-btn" data-tab="settings" aria-selected="false">
             Settings
@@ -185,12 +185,12 @@
         </section>
       </section>
 
-      <!-- TAB 2: INK LEVELS -->
+      <!-- TAB 2: INK TANKS -->
       <section id="tab-ink" class="tab-panel" hidden>
         <section class="card ink-card">
           <div class="card-header">
             <div>
-              <h2>Ink Levels</h2>
+              <h2>Ink Tanks</h2>
               <p class="card-caption">Canon PFI-300 10-channel LUCIA PRO tank status</p>
             </div>
             <div class="card-meta" id="ink-card-meta"></div>
@@ -214,6 +214,107 @@
           </div>
 
           <div class="ink-activity-strip num" id="ink-activity-strip"></div>
+        </section>
+
+        <section class="card swap-plan-card" id="swap-plan-card" hidden>
+          <div class="swap-plan-header">
+            <div class="swap-plan-title-wrap">
+              <div class="swap-plan-title-row">
+                <h2 id="swap-plan-title">Next Ink Swap Plan</h2>
+                <span id="swap-plan-mode-pill" class="swap-mode-pill">Planning Ahead</span>
+              </div>
+              <p class="card-caption" id="swap-plan-headline"></p>
+            </div>
+            <div class="swap-plan-header-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="swap-plan-reset-btn" hidden>
+                Reset to Recommended
+              </button>
+            </div>
+          </div>
+
+          <div class="swap-metrics-grid">
+            <div class="swap-metric-tile">
+              <span class="swap-metric-label">Selected Bundle</span>
+              <span class="swap-metric-value num" id="swap-metric-count">—</span>
+              <span class="swap-metric-sub" id="swap-metric-channels">—</span>
+            </div>
+            <div class="swap-metric-tile">
+              <span class="swap-metric-label">Cost to Switch (New Tanks)</span>
+              <span class="swap-metric-value num" id="swap-metric-switch-cost">—</span>
+              <span class="swap-metric-sub num" id="swap-metric-switch-sub">—</span>
+            </div>
+            <div class="swap-metric-tile">
+              <span class="swap-metric-label" id="swap-metric-forfeit-label">Est. Forfeited Ink</span>
+              <span class="swap-metric-value num" id="swap-metric-forfeit">—</span>
+              <span class="swap-metric-sub num" id="swap-metric-forfeit-sub">—</span>
+            </div>
+            <div class="swap-metric-tile" id="swap-metric-savings-tile">
+              <span class="swap-metric-label">Est. Net Flush Impact</span>
+              <span class="swap-metric-value num" id="swap-metric-savings">—</span>
+              <span class="swap-metric-sub" id="swap-metric-savings-sub">—</span>
+            </div>
+          </div>
+
+          <div class="swap-outcome-banner" id="swap-outcome-banner"></div>
+
+          <div class="swap-section">
+            <div class="swap-section-header">
+              <div>
+                <h3 class="swap-section-title">Customize Swap Bundle (What-If &amp; Spare Check)</h3>
+                <p class="swap-section-sub">Toggle tanks on or off to test skipping a cartridge you don't have in stock.</p>
+              </div>
+              <div class="swap-presets" id="swap-presets"></div>
+            </div>
+            <div class="swap-whatif-grid" id="swap-whatif-grid"></div>
+          </div>
+
+          <div class="swap-section">
+            <div class="swap-section-header">
+              <h3 class="swap-section-title" id="swap-preview-title">After-Swap Tank Levels Preview</h3>
+              <span class="swap-section-sub num" id="swap-post-flush-floor"></span>
+            </div>
+            <div class="table-wrap swap-table-wrap">
+              <table class="data-table swap-preview-table">
+                <thead>
+                  <tr>
+                    <th>Tank</th>
+                    <th class="num-col">Current</th>
+                    <th class="num-col" id="swap-th-at-swap">Projected at Swap</th>
+                    <th>Action</th>
+                    <th class="num-col">After Flush</th>
+                    <th class="num-col">Forfeited</th>
+                  </tr>
+                </thead>
+                <tbody id="swap-preview-tbody" class="num"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <details class="swap-calibration-details" id="swap-calibration-details">
+            <summary class="swap-calibration-summary">
+              <span id="swap-calibration-summary-text">Swap Flush Calibration History</span>
+              <span class="swap-calibration-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="swap-calibration-body">
+              <div class="table-wrap swap-table-wrap" id="swap-history-table-wrap">
+                <table class="data-table swap-history-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Swapped</th>
+                      <th class="num-col">Unchanged Drop</th>
+                      <th class="num-col">New Prime Drop</th>
+                      <th class="num-col">Total Flush</th>
+                      <th class="num-col">Forfeited</th>
+                      <th class="num-col">Est. Saved</th>
+                    </tr>
+                  </thead>
+                  <tbody id="swap-history-tbody" class="num"></tbody>
+                </table>
+              </div>
+              <p class="swap-calibration-tip" id="swap-calibration-tip"></p>
+            </div>
+          </details>
         </section>
       </section>
 

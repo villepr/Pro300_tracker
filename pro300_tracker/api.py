@@ -22,6 +22,7 @@ from .database import (
     delete_paper,
     export_events_csv,
     get_full_state,
+    get_swap_advisor,
     init_db,
     list_events,
     log_manual_cartridge_change,
@@ -204,6 +205,10 @@ def create_app(db_path: Path | str = DB_PATH) -> FastAPI:
     @app.get("/api/state")
     def api_get_state() -> dict[str, Any]:
         return get_full_state(db_path=db_path)
+
+    @app.get("/api/swap-advisor")
+    def api_get_swap_advisor() -> dict[str, Any]:
+        return get_swap_advisor(db_path=db_path)
 
     @app.get("/api/info")
     def api_get_info() -> dict[str, Any]:

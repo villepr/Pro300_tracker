@@ -26,6 +26,7 @@ from .config import (
     PAPER_SIZE_DIMS,
 )
 from .media_profiles import discover_canon_media_profiles
+from .swap_advisor import build_swap_advisor
 
 
 @contextmanager
@@ -656,7 +657,49 @@ def get_full_state(db_path: Path | str = DB_PATH) -> dict[str, Any]:
             },
             "activity_summary": activity_summary,
             "idle_reminder": _compute_idle_reminder(settings, activity_summary),
+            "swap_advisor": _get_swap_advisor_for_conn(conn, cartridges),
         }
+
+
+def _get_swap_advisor_for_conn(
+    conn: sqlite3.Connection,
+    cartridges: list[dict[str, Any]],
+) -> dict[str, Any]:
+    snap_rows = conn.execute(
+        "SELECT id, timestamp, page_count, absorber_level, levels_json, counters_json, source FROM snapshots ORDER BY id ASC"
+    ).fetchall()
+    snapshots = [
+        snap for snap in (_row_to_snapshot(row) for row in snap_rows) if snap is not None
+    ]
+    price_rows = conn.execute(
+        """
+        SELECT snapshot_id, channel, ink_cost
+        FROM events
+        WHERE event_type = 'cartridge_change'
+          AND snapshot_id IS NOT NULL
+          AND channel IS NOT NULL
+        """
+    ).fetchall()
+    swap_event_prices = {
+        (int(row["snapshot_id"]), str(row["channel"]).upper()): float(row["ink_cost"])
+        for row in price_rows
+    }
+    return build_swap_advisor(
+        snapshots=snapshots,
+        cartridges=cartridges,
+        swap_event_prices=swap_event_prices,
+    )
+
+
+def get_swap_advisor(db_path: Path | str = DB_PATH) -> dict[str, Any]:
+    """Return swap-cycle calibration, history, and next-swap bundle recommendation."""
+    with _connect(db_path) as conn:
+        snap_row = conn.execute(
+            "SELECT levels_json FROM snapshots ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        latest_levels = json.loads(snap_row["levels_json"]) if snap_row else None
+        cartridges = _get_cartridges_list(conn, latest_levels)
+        return _get_swap_advisor_for_conn(conn, cartridges)
 
 
 def _insert_event(
@@ -813,6 +856,15 @@ def record_snapshot(
         drops: dict[str, int] = {}
         total_drop_pct = 0
         depletion_ink_cost = 0.0
+        swapped_channels: list[str] = []
+        new_tank_prime_drops: dict[str, int] = {}
+        abandoned_ink_pct = 0
+        prev_absorber = prev_row["absorber_level"]
+        absorber_delta = (
+            int(prev_absorber) - int(absorber_level)
+            if prev_absorber is not None and absorber_level is not None
+            else None
+        )
 
         for ch_meta in CHANNELS:
             ch = str(ch_meta["channel"])
@@ -826,6 +878,9 @@ def record_snapshot(
             ch_name = str(cfg["name"]) if cfg else str(ch_meta["name"])
 
             if new_lvl - old_lvl >= 25:
+                swapped_channels.append(ch)
+                new_tank_prime_drops[ch] = max(0, 100 - new_lvl)
+                abandoned_ink_pct += max(0, old_lvl)
                 conn.execute(
                     "UPDATE cartridge_config SET last_changed = ? WHERE channel = ?",
                     (today_str, ch),
@@ -963,6 +1018,24 @@ def record_snapshot(
                 )
                 created_events.append(print_event)
         elif new_page_count == old_page_count and total_drop_pct > 0:
+            maint_details: dict[str, Any] = {
+                "page_count": new_page_count,
+                "channel_drops_pct": drops,
+                "trigger": "cartridge_swap" if swapped_channels else "idle_or_manual",
+            }
+            if absorber_delta is not None:
+                maint_details["absorber_delta"] = absorber_delta
+            if swapped_channels:
+                new_prime_total = sum(new_tank_prime_drops.values())
+                maint_details.update(
+                    {
+                        "tanks_swapped": swapped_channels,
+                        "new_tank_prime_drops_pct": new_tank_prime_drops,
+                        "new_tank_prime_drop_pct": new_prime_total,
+                        "total_flush_pct": total_drop_pct + new_prime_total,
+                        "abandoned_ink_pct": abandoned_ink_pct,
+                    }
+                )
             maint_event = _insert_event(
                 conn,
                 timestamp=timestamp,
@@ -972,10 +1045,7 @@ def record_snapshot(
                 ink_delta_pct=float(total_drop_pct),
                 ink_cost=depletion_ink_cost,
                 total_cost=depletion_ink_cost,
-                details={
-                    "page_count": new_page_count,
-                    "channel_drops_pct": drops,
-                },
+                details=maint_details,
                 snapshot_id=snapshot_id,
             )
             created_events.append(maint_event)
